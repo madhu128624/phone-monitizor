@@ -101,6 +101,19 @@ export default function PermissionsPage() {
                                 : 'Allowed'
                               : 'Disabled'}
                           </StatusBadge>
+                          {perm?.os_permission_status && perm.os_permission_status !== 'undetermined' ? (
+                            <StatusBadge
+                              tone={
+                                perm.os_permission_status === 'granted'
+                                  ? 'accent'
+                                  : perm.os_permission_status === 'denied'
+                                  ? 'danger'
+                                  : 'neutral'
+                              }
+                            >
+                              OS: {perm.os_permission_status}
+                            </StatusBadge>
+                          ) : null}
                         </div>
                         <p className="text-[13.5px] text-[var(--text-secondary)]">
                           {meta.description}

@@ -80,7 +80,8 @@ interface AppDataContextValue {
     deviceId: string,
     feature: PermissionFeature,
     isGranted: boolean,
-    grantMode: 'session_only' | 'ongoing' | 'disabled'
+    grantMode: 'session_only' | 'ongoing' | 'disabled',
+    osPermissionStatus?: DevicePermission['os_permission_status']
   ) => Promise<void>;
   requestSession: (input: {
     deviceId: string;
@@ -709,7 +710,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       deviceId: string,
       feature: PermissionFeature,
       isGranted: boolean,
-      grantMode: 'session_only' | 'ongoing' | 'disabled'
+      grantMode: 'session_only' | 'ongoing' | 'disabled',
+      osPermissionStatus?: DevicePermission['os_permission_status']
     ) => {
       const nowIso = new Date().toISOString();
       if (mode === 'preview') {
@@ -721,6 +723,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                   ...p,
                   is_granted: isGranted,
                   grant_mode: isGranted ? grantMode : 'disabled',
+                  os_permission_status: osPermissionStatus ?? p.os_permission_status,
                   granted_at: isGranted ? nowIso : p.granted_at,
                   revoked_at: isGranted ? null : nowIso,
                   updated_at: nowIso,
@@ -755,26 +758,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           summary: `${isGranted ? 'Enabled' : 'Revoked'} ${feature.replace('_', ' ')} permission on ${dev?.name ?? 'device'}.`,
           authorization_status: isGranted ? 'authorized' : 'revoked',
           duration_seconds: null,
-          metadata: { feature, grant_mode: grantMode },
+          metadata: { feature, grant_mode: grantMode, os_permission_status: osPermissionStatus },
         });
         return;
       }
 
       const supabase = createClient();
       if (!supabase) return;
+      const payload: Record<string, unknown> = {
+        device_id: deviceId,
+        feature,
+        is_granted: isGranted,
+        grant_mode: isGranted ? grantMode : 'disabled',
+        granted_at: isGranted ? nowIso : null,
+        revoked_at: isGranted ? null : nowIso,
+      };
+      if (osPermissionStatus) {
+        payload.os_permission_status = osPermissionStatus;
+      }
       const { error: err } = await supabase
         .from('device_permissions')
-        .upsert(
-          {
-            device_id: deviceId,
-            feature,
-            is_granted: isGranted,
-            grant_mode: isGranted ? grantMode : 'disabled',
-            granted_at: isGranted ? nowIso : null,
-            revoked_at: isGranted ? null : nowIso,
-          },
-          { onConflict: 'device_id,feature' }
-        );
+        .upsert(payload, { onConflict: 'device_id,feature' });
       if (err) throw err;
       await refresh();
     },

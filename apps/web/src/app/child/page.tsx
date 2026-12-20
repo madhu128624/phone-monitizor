@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Bell,
   Camera,
   Check,
+  CheckCircle2,
   KeyRound,
   MapPin,
   MonitorUp,
@@ -54,6 +56,9 @@ export default function ChildDevicePage() {
   } | null>(null);
   const [selectedGrants, setSelectedGrants] = useState<PermissionFeature[]>([]);
   const [pairingMessage, setPairingMessage] = useState<string | null>(null);
+  const [showSetupWizard, setShowSetupWizard] = useState(false);
+  const [wizardDeviceId, setWizardDeviceId] = useState<string | null>(null);
+  const [wizardNote, setWizardNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Active sharing stream started ONLY by explicit device-owner tap
@@ -98,7 +103,7 @@ export default function ChildDevicePage() {
     if (!pairingPreview) return;
     try {
       setBusy(true);
-      await redeemPairing({
+      const paired = await redeemPairing({
         pairingCode: codeInput,
         deviceName: deviceName.trim() || 'My Device',
         platform: 'web',
@@ -106,12 +111,102 @@ export default function ChildDevicePage() {
       });
       setPairingPreview(null);
       setCodeInput('');
-      setPairingMessage('Device paired successfully with your selected permissions.');
+      setWizardDeviceId(paired.id);
+      setShowSetupWizard(true);
+      setWizardNote(null);
+      setPairingMessage(
+        'Device paired! Complete the permission prompts below so Phone Monitizor is ready whenever you approve a request.'
+      );
     } catch (err) {
       setPairingMessage(err instanceof Error ? err.message : 'Unable to pair device.');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function requestDeviceLocationPermission(targetDeviceId: string, ongoing: boolean) {
+    setWizardNote(null);
+    if (!('geolocation' in navigator)) {
+      await updatePermission(targetDeviceId, 'location', false, 'disabled', 'unavailable');
+      setWizardNote('Geolocation is not supported in this browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const shareMode = ongoing ? 'ongoing' : 'one_time';
+        await updatePermission(
+          targetDeviceId,
+          'location',
+          true,
+          ongoing ? 'ongoing' : 'session_only',
+          'granted'
+        );
+        await setLocationSharing(targetDeviceId, shareMode);
+        await pushLocationUpdate({
+          deviceId: targetDeviceId,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracyMeters: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+          sharingMode: shareMode,
+        });
+        setWizardNote(
+          ongoing
+            ? 'Location permission granted and ongoing sharing started (tap Stop Sharing anytime).'
+            : 'Location permission granted and shared once.'
+        );
+      },
+      async (err) => {
+        await updatePermission(targetDeviceId, 'location', false, 'disabled', 'denied');
+        setWizardNote(`Location permission declined: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  }
+
+  async function requestDeviceCameraPermission(targetDeviceId: string) {
+    setWizardNote(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      await updatePermission(targetDeviceId, 'camera', false, 'disabled', 'unavailable');
+      setWizardNote('Camera access requires HTTPS and a supported browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      // Release the camera immediately so the indicator turns back off until a real session starts.
+      stream.getTracks().forEach((t) => t.stop());
+      await updatePermission(targetDeviceId, 'camera', true, 'session_only', 'granted');
+      setWizardNote(
+        'Camera permission granted. Camera stays off until you explicitly approve a parent session request.'
+      );
+    } catch (err) {
+      await updatePermission(targetDeviceId, 'camera', false, 'disabled', 'denied');
+      setWizardNote(
+        `Camera permission declined: ${err instanceof Error ? err.message : 'Unavailable'}`
+      );
+    }
+  }
+
+  async function requestDeviceNotificationPermission(targetDeviceId: string) {
+    setWizardNote(null);
+    if (typeof Notification === 'undefined') {
+      await updatePermission(targetDeviceId, 'notifications', false, 'disabled', 'unavailable');
+      setWizardNote('Browser notifications are unavailable on this device.');
+      return;
+    }
+    const result = await Notification.requestPermission();
+    const granted = result === 'granted';
+    await updatePermission(
+      targetDeviceId,
+      'notifications',
+      granted,
+      granted ? 'ongoing' : 'disabled',
+      granted ? 'granted' : 'denied'
+    );
+    setWizardNote(
+      granted
+        ? 'Session alerts enabled — you will be notified whenever a parent sends a request.'
+        : 'Notification permission was declined.'
+    );
   }
 
   async function handleStartApprovedStream(sessionId: string, kind: 'camera' | 'screen_share') {
@@ -334,6 +429,167 @@ export default function ChildDevicePage() {
           </section>
         ) : null}
 
+        {/* Post-Pairing Guided Permission Setup */}
+        {showSetupWizard && (devices.find((d) => d.id === wizardDeviceId) ?? myDevice) ? (() => {
+          const setupDevice = devices.find((d) => d.id === wizardDeviceId) ?? myDevice!;
+          const locPerm = setupDevice.permissions.find((p) => p.feature === 'location');
+          const camPerm = setupDevice.permissions.find((p) => p.feature === 'camera');
+          const notifPerm = setupDevice.permissions.find((p) => p.feature === 'notifications');
+          const screenPerm = setupDevice.permissions.find((p) => p.feature === 'screen_share');
+
+          return (
+            <section className="g-card border-[var(--accent)]/40 p-6 space-y-5 animate-fade-up">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
+                    Post-pairing setup
+                  </div>
+                  <h2 className="mt-1 text-[20px] font-semibold">
+                    Grant device permissions for {setupDevice.name}
+                  </h2>
+                  <p className="mt-1 text-[13.5px] text-[var(--text-secondary)]">
+                    Approve each OS permission below. Camera and screen sharing still ask your confirmation before every live session and always display native OS indicators.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSetupWizard(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] cursor-pointer"
+                  aria-label="Close permission setup"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <MapPin className="mt-0.5 h-5 w-5 text-[var(--accent)]" />
+                    <div>
+                      <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                        Location Permission
+                        {locPerm?.os_permission_status === 'granted' ? (
+                          <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                        ) : null}
+                      </div>
+                      <p className="text-[12.5px] text-[var(--text-secondary)]">
+                        Share location one time or ongoing until you stop it.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void requestDeviceLocationPermission(setupDevice.id, false)}
+                      className="g-btn-secondary py-1.5 px-3 text-[12.5px]"
+                    >
+                      Share Once
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void requestDeviceLocationPermission(setupDevice.id, true)}
+                      className="g-btn-primary py-1.5 px-3 text-[12.5px]"
+                    >
+                      Allow Ongoing
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <Camera className="mt-0.5 h-5 w-5 text-[var(--accent)]" />
+                    <div>
+                      <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                        Camera Permission
+                        {camPerm?.os_permission_status === 'granted' ? (
+                          <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                        ) : null}
+                      </div>
+                      <p className="text-[12.5px] text-[var(--text-secondary)]">
+                        Pre-authorizes the OS camera prompt; camera stays off until you approve a session.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void requestDeviceCameraPermission(setupDevice.id)}
+                    className="g-btn-primary py-1.5 px-3.5 text-[12.5px]"
+                  >
+                    {camPerm?.os_permission_status === 'granted' ? 'Granted' : 'Allow Camera'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <Bell className="mt-0.5 h-5 w-5 text-[var(--accent)]" />
+                    <div>
+                      <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                        Session Alerts
+                        {notifPerm?.os_permission_status === 'granted' ? (
+                          <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                        ) : null}
+                      </div>
+                      <p className="text-[12.5px] text-[var(--text-secondary)]">
+                        Get notified whenever your parent requests camera, screen, or location help.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void requestDeviceNotificationPermission(setupDevice.id)}
+                    className="g-btn-primary py-1.5 px-3.5 text-[12.5px]"
+                  >
+                    {notifPerm?.os_permission_status === 'granted' ? 'Granted' : 'Allow Alerts'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <MonitorUp className="mt-0.5 h-5 w-5 text-[var(--accent)]" />
+                    <div>
+                      <div className="flex items-center gap-2 text-[14.5px] font-semibold">
+                        Screen Mirroring
+                        <StatusBadge tone={screenPerm?.is_granted ? 'success' : 'neutral'}>
+                          {screenPerm?.is_granted ? 'Enabled' : 'Off'}
+                        </StatusBadge>
+                      </div>
+                      <p className="text-[12.5px] text-[var(--text-secondary)]">
+                        Android (`MediaProjection`), iOS (`ReplayKit`), and desktop browsers always show the system screen-capture prompt when a session starts — it cannot be permanently pre-granted silently.
+                      </p>
+                    </div>
+                  </div>
+                  <ToggleSwitch
+                    checked={screenPerm?.is_granted ?? false}
+                    label="Allow screen sharing requests"
+                    onChange={(next) =>
+                      void updatePermission(
+                        setupDevice.id,
+                        'screen_share',
+                        next,
+                        next ? 'session_only' : 'disabled'
+                      )
+                    }
+                  />
+                </div>
+              </div>
+
+              {wizardNote ? (
+                <p className="text-[13px] text-[var(--text-primary)]">{wizardNote}</p>
+              ) : null}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowSetupWizard(false)}
+                  className="g-btn-primary"
+                >
+                  Done
+                </button>
+              </div>
+            </section>
+          );
+        })() : null}
+
         {/* Connected Parent Card */}
         <section className="g-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -391,7 +647,17 @@ export default function ChildDevicePage() {
                   );
                 }
               )}
-              <div className="flex justify-end pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWizardDeviceId(myDevice.id);
+                    setShowSetupWizard(true);
+                  }}
+                  className="g-btn-secondary py-1.5 px-3.5 text-[13px]"
+                >
+                  Run OS Permission Setup
+                </button>
                 <button
                   type="button"
                   onClick={() => void disconnectDevice(myDevice.id)}
