@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "Phone Monitizor",
+    "slug": "phone-monitizor",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "phonemonitizor",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.phonemonitizor.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Phone Monitizor uses the camera only when you explicitly approve a live camera assistance session. The iOS green camera indicator remains visible.",
+        "NSLocationWhenInUseUsageDescription": "Phone Monitizor shares your location with your paired parent only when location sharing is turned on.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Used only if you explicitly enable ongoing location sharing with your paired parent."
+      }
+    },
+    "android": {
+      "package": "app.phonemonitizor.mobile",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-dev-client",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Phone Monitizor to access the camera strictly during sessions you approve."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Phone Monitizor to share your location only when you turn sharing on."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#007AFF"
+        }
+      ],
+      "./plugins/withMediaProjection"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "phone-monitizor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Phone Monitizor — Consent-first cross-platform parental device assistance platform",
+  "workspaces": [
+    "packages/*",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build:web": "npm --workspace=apps/web run build",
+    "lint:web": "npm --workspace=apps/web run lint",
+    "typecheck:shared": "npm --workspace=packages/shared run typecheck",
+    "typecheck:web": "npm --workspace=apps/web run typecheck",
+    "typecheck": "npm run typecheck:shared && npm run typecheck:web"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
