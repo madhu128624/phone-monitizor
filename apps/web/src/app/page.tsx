@@ -74,14 +74,24 @@ export default function HomePage() {
             {APP_NAME} connects parents and children across Android, iPhone, Windows, and macOS over the internet—with transparent approvals, instant Stop Sharing controls, and zero stealth monitoring.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link href="/overview" className="g-btn-primary px-6 py-3 text-[15px]">
-              Open Parent Dashboard
+            <Link href="/login?role=parent" className="g-btn-primary px-6 py-3 text-[15px]">
+              Parent Login
               <ArrowRight className="h-4 w-4" strokeWidth={2} />
             </Link>
-            <Link href="/child" className="g-btn-secondary px-6 py-3 text-[15px]">
-              Child Device Interface
+            <Link href="/login?role=child" className="g-btn-secondary px-6 py-3 text-[15px]">
+              Child Login (Enter Code)
             </Link>
           </div>
+          <p className="mt-4 text-[13.5px] text-[var(--text-secondary)]">
+            New here?{' '}
+            <Link href="/register?role=parent" className="font-medium text-[var(--accent)] hover:underline">
+              Create Parent account
+            </Link>
+            {' · '}
+            <Link href="/register?role=child" className="font-medium text-[var(--accent)] hover:underline">
+              Create Child account
+            </Link>
+          </p>
         </section>
 
         {/* Feature Grid */}

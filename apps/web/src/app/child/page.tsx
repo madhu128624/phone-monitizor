@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   KeyRound,
+  LogOut,
   MapPin,
   MonitorUp,
   ShieldCheck,
@@ -79,6 +80,14 @@ export default function ChildDevicePage() {
     };
   }, [activeStream]);
 
+  function extractErrorMessage(err: unknown, fallback: string): string {
+    if (err instanceof Error) return err.message;
+    if (typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string') {
+      return err.message;
+    }
+    return fallback;
+  }
+
   async function handleLookupCode(e: React.FormEvent) {
     e.preventDefault();
     setPairingMessage(null);
@@ -87,13 +96,13 @@ export default function ChildDevicePage() {
       setBusy(true);
       const found = await previewPairing(codeInput);
       if (!found) {
-        setPairingMessage('Code not found, expired, or already used.');
+        setPairingMessage('Code not found, expired, already used, or belongs to this same account.');
         return;
       }
       setPairingPreview(found);
       setSelectedGrants(found.requested_permissions);
     } catch (err) {
-      setPairingMessage(err instanceof Error ? err.message : 'Unable to check code.');
+      setPairingMessage(extractErrorMessage(err, 'Unable to check code.'));
     } finally {
       setBusy(false);
     }
@@ -118,7 +127,7 @@ export default function ChildDevicePage() {
         'Device paired! Complete the permission prompts below so Phone Monitizor is ready whenever you approve a request.'
       );
     } catch (err) {
-      setPairingMessage(err instanceof Error ? err.message : 'Unable to pair device.');
+      setPairingMessage(extractErrorMessage(err, 'Unable to pair device.'));
     } finally {
       setBusy(false);
     }
@@ -335,11 +344,140 @@ export default function ChildDevicePage() {
             </Link>
             <BrandMark subtitle="Device Owner View" />
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            {mode === 'supabase' ? (
+              <form action="/auth/signout" method="post">
+                <button
+                  type="submit"
+                  className="g-btn-secondary py-1.5 px-3 text-[12.5px]"
+                  title={profile?.email ? `Sign out (${profile.email})` : 'Sign out'}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign out
+                </button>
+              </form>
+            ) : null}
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl space-y-6 px-4 pb-16 pt-6 sm:px-6">
+        {/* Warning if signed in with a Parent account on the Child pairing page */}
+        {mode === 'supabase' && profile?.role === 'parent' ? (
+          <section className="g-card border-[var(--warning)]/40 bg-[var(--warning-soft)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13.5px] text-[var(--text-primary)]">
+                <strong>You&apos;re signed in as Parent</strong> ({profile.email}). To pair a child&apos;s phone, sign out here and sign in with a separate <strong>Child</strong> account.
+              </div>
+              <form action="/auth/signout" method="post">
+                <button type="submit" className="g-btn-secondary py-1.5 px-3.5 text-[13px]">
+                  Switch to Child Login
+                </button>
+              </form>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Primary Pairing Box at the TOP when this device is not paired yet */}
+        {!myDevice ? (
+          <section className="g-card border-[var(--accent)]/30 p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                <KeyRound className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-[20px] font-semibold">Pair with a Parent Account</h1>
+                <p className="text-[13px] text-[var(--text-secondary)]">
+                  Type the 8-character code shown in your parent&apos;s dashboard.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleLookupCode} className="flex flex-wrap gap-3">
+              <input
+                type="text"
+                value={codeInput}
+                onChange={(e) => setCodeInput(formatPairingCode(e.target.value))}
+                placeholder="XXXX-XXXX"
+                className="g-input flex-1 min-w-[180px] font-mono text-[19px] tracking-[0.08em] uppercase"
+                maxLength={9}
+                required
+              />
+              <button type="submit" disabled={busy} className="g-btn-primary px-6">
+                {busy ? 'Checking…' : 'Review Invitation'}
+              </button>
+            </form>
+
+            {pairingPreview ? (
+              <div className="rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] p-5 space-y-4">
+                <div>
+                  <div className="text-[12px] font-semibold uppercase tracking-[0.05em] text-[var(--accent)]">
+                    Verify parent identity before approving
+                  </div>
+                  <div className="mt-1 text-[16px] font-semibold">{pairingPreview.parent_name}</div>
+                  <div className="text-[13px] text-[var(--text-secondary)]">
+                    {pairingPreview.parent_email}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="child-dev-name-top" className="mb-1 block text-[13px] font-medium">
+                    Name for this device
+                  </label>
+                  <input
+                    id="child-dev-name-top"
+                    type="text"
+                    className="g-input bg-[var(--surface)]"
+                    value={deviceName}
+                    onChange={(e) => setDeviceName(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[13px] font-medium">Permissions requested:</div>
+                  {pairingPreview.requested_permissions.map((feat) => (
+                    <label key={feat} className="flex items-center gap-2.5 text-[13.5px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedGrants.includes(feat)}
+                        onChange={() =>
+                          setSelectedGrants((prev) =>
+                            prev.includes(feat) ? prev.filter((x) => x !== feat) : [...prev, feat]
+                          )
+                        }
+                        className="h-4 w-4 accent-[#007AFF]"
+                      />
+                      <span>{PERMISSION_META[feat].label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPairingPreview(null)}
+                    className="g-btn-secondary flex-1"
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleApprovePairing()}
+                    className="g-btn-primary flex-1"
+                  >
+                    Approve &amp; Pair Device
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {pairingMessage ? (
+              <p className="text-[13px] text-[var(--text-secondary)]">{pairingMessage}</p>
+            ) : null}
+          </section>
+        ) : null}
         {/* Unmistakable Active Session Banner */}
         {activeSession || activeStream ? (
           <section className="rounded-3xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-5 sm:p-6 space-y-4">
@@ -590,7 +728,8 @@ export default function ChildDevicePage() {
           );
         })() : null}
 
-        {/* Connected Parent Card */}
+        {/* Connected Parent Card (only shown once paired) */}
+        {myDevice ? (
         <section className="g-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -670,12 +809,14 @@ export default function ChildDevicePage() {
             </div>
           ) : null}
         </section>
+        ) : null}
 
-        {/* Enter Pairing Code */}
+        {/* Pair another parent account (shown at bottom only after already paired) */}
+        {myDevice ? (
         <section className="g-card p-6 space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-5 w-5 text-[var(--accent)]" />
-            <h2 className="text-[17px] font-semibold">Pair with a Parent Account</h2>
+            <h2 className="text-[17px] font-semibold">Pair Another Code</h2>
           </div>
 
           <form onSubmit={handleLookupCode} className="flex flex-wrap gap-3">
@@ -761,6 +902,7 @@ export default function ChildDevicePage() {
             <p className="text-[13px] text-[var(--text-secondary)]">{pairingMessage}</p>
           ) : null}
         </section>
+        ) : null}
       </main>
     </div>
   );

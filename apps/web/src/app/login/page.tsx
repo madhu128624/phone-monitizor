@@ -1,16 +1,46 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
-import { loginSchema } from '@guardian/shared';
+import { AlertCircle, ArrowRight, Loader2, Shield, Smartphone } from 'lucide-react';
+import { loginSchema, type UserRole } from '@guardian/shared';
 import { createClient } from '@/lib/supabase/client';
 import { BrandMark } from '@/components/brand-mark';
 import { ThemeToggle } from '@/components/theme-toggle';
 
+function readInitialLoginTab(): UserRole {
+  const params = new URLSearchParams(window.location.search);
+  const roleParam = params.get('role');
+  const nextParam = params.get('next') ?? '';
+  if (roleParam === 'child' || nextParam.startsWith('/child')) return 'child';
+  return 'parent';
+}
+
+function readSafeNext(): string | null {
+  const nextParam = new URLSearchParams(window.location.search).get('next');
+  if (nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')) {
+    return nextParam;
+  }
+  return null;
+}
+
 export default function LoginPage() {
   const router = useRouter();
+  const urlTab = useSyncExternalStore(
+    () => () => {},
+    readInitialLoginTab,
+    () => 'parent' as UserRole
+  );
+  const safeNext = useSyncExternalStore(
+    () => () => {},
+    readSafeNext,
+    () => null
+  );
+
+  const [tabOverride, setTabOverride] = useState<UserRole | null>(null);
+  const activeTab: UserRole = tabOverride ?? urlTab;
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +60,7 @@ export default function LoginPage() {
 
     if (!supabase) {
       setError(
-        'Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/web/.env.local, or open the preview dashboard below.'
+        'Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/web/.env.local.'
       );
       return;
     }
@@ -46,14 +76,18 @@ export default function LoginPage() {
         return;
       }
 
-      // Fetch role from profiles table (never trust editable JWT user_metadata)
+      // Always route according to authoritative profiles.role (never editable metadata)
       const { data: prof } = await supabase
         .from('profiles')
         .select('role')
         .eq('id', data.user.id)
         .maybeSingle();
 
-      router.push(prof?.role === 'child' ? '/child' : '/overview');
+      if (prof?.role === 'child') {
+        router.push('/child');
+      } else {
+        router.push(safeNext && !safeNext.startsWith('/child') ? safeNext : '/devices?add=1');
+      }
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
@@ -72,20 +106,67 @@ export default function LoginPage() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-5 pb-16 pt-4">
-        <div className="g-card w-full max-w-[420px] p-7 sm:p-8 animate-fade-up">
-          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
-            Welcome back
+        <div className="g-card w-full max-w-[440px] p-7 sm:p-8 animate-fade-up">
+          {/* Role Switcher */}
+          <div
+            className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[var(--surface-muted)] p-1"
+            role="tablist"
+            aria-label="Choose login type"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'parent'}
+              onClick={() => {
+                setTabOverride('parent');
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-[13.5px] font-semibold transition-all cursor-pointer ${
+                activeTab === 'parent'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Shield className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              Parent Login
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'child'}
+              onClick={() => {
+                setTabOverride('child');
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-[13.5px] font-semibold transition-all cursor-pointer ${
+                activeTab === 'child'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Smartphone className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />
+              Child Login
+            </button>
+          </div>
+
+          <h1 className="mt-6 text-[26px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+            {activeTab === 'parent' ? 'Parent Sign In' : 'Child / Device Login'}
           </h1>
           <p className="mt-1.5 text-[14.5px] text-[var(--text-secondary)]">
-            Sign in to manage connected devices or approve family assistance requests.
+            {activeTab === 'parent'
+              ? 'Sign in to generate pairing codes & QR invitations and manage connected devices.'
+              : 'Sign in with your child account to type your parent’s 8-character pairing code and control permissions.'}
           </p>
 
           {!supabase ? (
             <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-[13px] text-[var(--text-secondary)]">
               <strong className="font-medium text-[var(--text-primary)]">Preview mode active.</strong>{' '}
-              Add your Supabase credentials in <code className="rounded bg-[var(--surface)] px-1 py-0.5 text-[12px]">.env.local</code> to enable live authentication, or{' '}
-              <Link href="/overview" className="font-medium text-[var(--accent)] hover:underline">
-                continue to the dashboard preview
+              Add Supabase keys in <code className="rounded bg-[var(--surface)] px-1 py-0.5 text-[12px]">.env.local</code>, or{' '}
+              <Link
+                href={activeTab === 'child' ? '/child' : '/devices?add=1'}
+                className="font-medium text-[var(--accent)] hover:underline"
+              >
+                open {activeTab === 'child' ? 'Child View' : 'Devices'}
               </Link>
               .
             </div>
@@ -94,14 +175,14 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
               <label htmlFor="email" className="mb-1.5 block text-[13px] font-medium text-[var(--text-primary)]">
-                Email
+                {activeTab === 'parent' ? 'Parent email' : 'Child account email'}
               </label>
               <input
                 id="email"
                 type="email"
                 autoComplete="email"
                 className="g-input"
-                placeholder="you@example.com"
+                placeholder={activeTab === 'parent' ? 'parent@example.com' : 'child@example.com'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -138,15 +219,18 @@ export default function LoginPage() {
 
             <button type="submit" disabled={loading} className="g-btn-primary w-full py-2.5 text-[15px]">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>Sign in</span>
+              <span>{activeTab === 'parent' ? 'Sign in as Parent' : 'Sign in & Enter Pairing Code'}</span>
               {!loading ? <ArrowRight className="h-4 w-4" /> : null}
             </button>
           </form>
 
           <p className="mt-6 text-center text-[13.5px] text-[var(--text-secondary)]">
-            New to Phone Monitizor?{' '}
-            <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
-              Create an account
+            {activeTab === 'parent' ? 'Need a parent account?' : 'First time on this phone?'}{' '}
+            <Link
+              href={`/register?role=${activeTab}`}
+              className="font-medium text-[var(--accent)] hover:underline"
+            >
+              Create {activeTab === 'parent' ? 'Parent' : 'Child'} account
             </Link>
           </p>
         </div>

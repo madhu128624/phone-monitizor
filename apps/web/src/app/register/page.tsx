@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, CheckCircle2, Loader2, Shield, Smartphone } from 'lucide-react';
@@ -11,7 +11,14 @@ import { ThemeToggle } from '@/components/theme-toggle';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [role, setRole] = useState<UserRole>('parent');
+  const urlRole = useSyncExternalStore(
+    () => () => {},
+    () => (new URLSearchParams(window.location.search).get('role') === 'child' ? 'child' : 'parent') as UserRole,
+    () => 'parent' as UserRole
+  );
+  const [roleOverride, setRoleOverride] = useState<UserRole | null>(null);
+  const role: UserRole = roleOverride ?? urlRole;
+  const setRole = (next: UserRole) => setRoleOverride(next);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -233,7 +240,7 @@ export default function RegisterPage() {
 
           <p className="mt-5 text-center text-[13.5px] text-[var(--text-secondary)]">
             Already have an account?{' '}
-            <Link href="/login" className="font-medium text-[var(--accent)] hover:underline">
+            <Link href={`/login?role=${role}`} className="font-medium text-[var(--accent)] hover:underline">
               Sign in
             </Link>
           </p>
