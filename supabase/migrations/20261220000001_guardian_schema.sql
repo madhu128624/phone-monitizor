@@ -185,6 +185,7 @@ create table public.device_pairings (
 
 create index idx_pairings_parent_id on public.device_pairings (parent_id, created_at desc);
 create index idx_pairings_child_user_id on public.device_pairings (child_user_id) where child_user_id is not null;
+create index idx_pairings_child_device_id on public.device_pairings (child_device_id) where child_device_id is not null;
 create index idx_pairings_pending_code on public.device_pairings (pairing_code) where status = 'pending';
 
 create trigger trg_pairings_updated_at
@@ -312,6 +313,8 @@ create table public.monitoring_sessions (
 create index idx_sessions_parent on public.monitoring_sessions (parent_id, started_at desc);
 create index idx_sessions_child on public.monitoring_sessions (child_user_id, status);
 create index idx_sessions_device_active on public.monitoring_sessions (device_id, status) where status in ('approved', 'active');
+create index idx_sessions_ended_by on public.monitoring_sessions (ended_by) where ended_by is not null;
+create index idx_sessions_request_id on public.monitoring_sessions (request_id) where request_id is not null;
 
 create trigger trg_sessions_updated_at
   before update on public.monitoring_sessions
