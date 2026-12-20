@@ -70,8 +70,44 @@ export default function ChildDevicePage() {
   const sigRef = useRef<ReturnType<typeof createSessionSignaling> | null>(null);
 
   const myDevice = devices[0] ?? null;
+  const myDeviceId = myDevice?.id ?? null;
+  const myDeviceLocMode = myDevice?.location_sharing_mode ?? 'off';
   const pendingRequests = sessionRequests.filter((r) => r.status === 'pending');
   const activeSession = sessions.find((s) => s.status === 'active' || s.status === 'approved') ?? null;
+
+  const lastLocSentAtRef = useRef<number>(0);
+
+  // Continuous live GPS updates ONLY while location sharing is explicitly set to 'ongoing'
+  // (device owner sees the visible banner and can tap Stop Sharing anytime).
+  useEffect(() => {
+    if (!myDeviceId || myDeviceLocMode !== 'ongoing' || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        // Throttle writes to at most once every 15 seconds to keep battery & DB usage low.
+        if (now - lastLocSentAtRef.current < 15_000) return;
+        lastLocSentAtRef.current = now;
+        void pushLocationUpdate({
+          deviceId: myDeviceId,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracyMeters: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+          sharingMode: 'ongoing',
+        });
+      },
+      () => {
+        // Ignore transient GPS timeout silently; banner stays visible.
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [myDeviceId, myDeviceLocMode, pushLocationUpdate]);
 
   useEffect(() => {
     return () => {
@@ -242,11 +278,23 @@ export default function ChildDevicePage() {
         pcRef.current = pc;
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
+        let lastOfferSdp: string | null = null;
+
         const sig = createSessionSignaling(supabase, sessionId, profile.id, async (msg) => {
           if (msg.type === 'answer') {
             await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
           } else if (msg.type === 'ice-candidate') {
             await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } else if (msg.type === 'session-control' && msg.action === 'peer-ready' && lastOfferSdp) {
+            // Re-send offer if parent joined the Realtime channel after approval
+            await sig.send({
+              type: 'offer',
+              sessionId,
+              senderId: profile.id,
+              senderRole: 'child',
+              sdp: { type: 'offer', sdp: lastOfferSdp },
+              sentAt: new Date().toISOString(),
+            });
           } else if (msg.type === 'session-control' && msg.action === 'stop') {
             await handleStopAllSharing(sessionId, 'Parent ended session');
           }
@@ -273,6 +321,7 @@ export default function ChildDevicePage() {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         if (offer.sdp) {
+          lastOfferSdp = offer.sdp;
           await sig.send({
             type: 'offer',
             sessionId,
@@ -478,6 +527,33 @@ export default function ChildDevicePage() {
             ) : null}
           </section>
         ) : null}
+        {/* Visible Ongoing Location Sharing Banner */}
+        {myDevice && myDevice.location_sharing_mode === 'ongoing' ? (
+          <section className="rounded-3xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="h-3 w-3 rounded-full bg-[var(--accent)] animate-live-dot" />
+                <div>
+                  <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)]">
+                    Live location sharing is ON
+                  </h2>
+                  <p className="text-[13px] text-[var(--text-secondary)]">
+                    Your paired parent can view your current exact pin anytime while this page is open.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void setLocationSharing(myDevice.id, 'off')}
+                className="g-btn-danger py-2 px-4 text-[13px]"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                Stop Location Sharing
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         {/* Unmistakable Active Session Banner */}
         {activeSession || activeStream ? (
           <section className="rounded-3xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-5 sm:p-6 space-y-4">

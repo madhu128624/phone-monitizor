@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Clock, Crosshair, MapPin, ShieldOff, Square } from 'lucide-react';
+import { Clock, Crosshair, ExternalLink, LocateFixed, MapPin, ShieldOff, Square } from 'lucide-react';
 import {
   LOCATION_DURATION_OPTIONS,
   formatRelativeTime,
@@ -31,6 +31,7 @@ export default function LocationPage() {
   );
   const [pickedId, setPickedId] = useState<string>('');
   const [selectedDuration, setSelectedDuration] = useState<string>('one_time');
+  const [recenterToken, setRecenterToken] = useState(0);
   const [geoStatus, setGeoStatus] = useState<string | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
 
@@ -113,7 +114,39 @@ export default function LocationPage() {
               current={currentLocation}
               history={isSharing ? deviceHistory : []}
               deviceName={device.name}
+              recenterToken={recenterToken}
             />
+
+            {currentLocation ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 text-[13px] text-[var(--text-secondary)]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)] animate-live-dot" />
+                  Exact point pinned at{' '}
+                  <code className="font-mono text-[var(--text-primary)]">
+                    {currentLocation.latitude.toFixed(6)}, {currentLocation.longitude.toFixed(6)}
+                  </code>
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRecenterToken((n) => n + 1)}
+                    className="g-btn-secondary py-1.5 px-3 text-[12.5px]"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5" />
+                    Center on pin
+                  </button>
+                  <a
+                    href={`https://www.google.com/maps?q=${currentLocation.latitude},${currentLocation.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="g-btn-secondary py-1.5 px-3 text-[12.5px]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open in Google Maps
+                  </a>
+                </div>
+              </div>
+            ) : null}
 
             {!isSharing ? (
               <div className="g-card flex items-start gap-3 p-4 text-[13.5px] text-[var(--text-secondary)]">

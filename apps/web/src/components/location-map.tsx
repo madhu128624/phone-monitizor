@@ -8,9 +8,32 @@ interface LocationMapProps {
   current: LocationUpdate | null;
   history: LocationUpdate[];
   deviceName: string;
+  recenterToken?: number;
 }
 
-export default function LocationMap({ current, history, deviceName }: LocationMapProps) {
+function escapeHtml(raw: string): string {
+  return raw.replace(/[<>&"']/g, (ch) => {
+    switch (ch) {
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '&':
+        return '&amp;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+export default function LocationMap({
+  current,
+  history,
+  deviceName,
+  recenterToken = 0,
+}: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const layerRef = useRef<LayerGroup | null>(null);
@@ -24,7 +47,7 @@ export default function LocationMap({ current, history, deviceName }: LocationMa
 
       const lat = current?.latitude ?? 20.5937;
       const lng = current?.longitude ?? 78.9629;
-      const zoom = current ? 15 : 4;
+      const zoom = current ? 16 : 4;
 
       const map = L.map(containerRef.current, {
         zoomControl: true,
@@ -70,35 +93,62 @@ export default function LocationMap({ current, history, deviceName }: LocationMa
         L.polyline(coords, {
           color: '#007AFF',
           weight: 3,
-          opacity: 0.6,
+          opacity: 0.65,
           dashArray: '6 6',
         }).addTo(layerGroup);
       }
 
       if (current) {
+        // Accuracy radius circle showing GPS precision around the exact pin
         if (current.accuracy_meters && current.accuracy_meters > 0) {
           L.circle([current.latitude, current.longitude], {
             radius: Math.min(current.accuracy_meters, 2000),
             color: '#007AFF',
             fillColor: '#007AFF',
-            fillOpacity: 0.14,
+            fillOpacity: 0.12,
             weight: 1.5,
           }).addTo(layerGroup);
         }
 
-        const marker = L.circleMarker([current.latitude, current.longitude], {
-          radius: 9,
-          fillColor: '#007AFF',
-          color: '#FFFFFF',
-          weight: 3,
-          fillOpacity: 1,
+        // Exact-point pin with pulsing outer ring + permanent label chip
+        const safeName = escapeHtml(deviceName);
+        const accLabel =
+          current.accuracy_meters != null ? ` · ±${Math.round(current.accuracy_meters)}m` : '';
+
+        const pinIcon = L.divIcon({
+          className: 'pm-pin-wrapper',
+          html: '<div class="pm-pin-pulse"><span class="pm-pin-dot"></span></div>',
+          iconSize: [38, 38],
+          iconAnchor: [19, 19],
+          popupAnchor: [0, -18],
+        });
+
+        const marker = L.marker([current.latitude, current.longitude], {
+          icon: pinIcon,
+          zIndexOffset: 1000,
         }).addTo(layerGroup);
 
+        marker.bindTooltip(`${safeName}${accLabel}`, {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -16],
+          className: 'pm-pin-label',
+        });
+
         marker.bindPopup(
-          `<strong>${deviceName.replace(/[<>&"']/g, '')}</strong><br/>${current.latitude.toFixed(5)}, ${current.longitude.toFixed(5)}`
+          `<div style="font-family:inherit;line-height:1.4">
+            <strong>${safeName}</strong><br/>
+            <span style="font-family:ui-monospace,monospace;font-size:12px">
+              ${current.latitude.toFixed(6)}, ${current.longitude.toFixed(6)}
+            </span><br/>
+            <span style="font-size:11.5px;color:#6E6E73">
+              Accuracy: ±${current.accuracy_meters != null ? Math.round(current.accuracy_meters) : '—'} m ·
+              ${escapeHtml(new Date(current.recorded_at).toLocaleTimeString())}
+            </span>
+          </div>`
         );
 
-        mapRef.current.setView([current.latitude, current.longitude], 15, {
+        mapRef.current.setView([current.latitude, current.longitude], 16, {
           animate: true,
         });
       }
@@ -107,13 +157,13 @@ export default function LocationMap({ current, history, deviceName }: LocationMa
     return () => {
       cancelled = true;
     };
-  }, [current, history, deviceName]);
+  }, [current, history, deviceName, recenterToken]);
 
   return (
     <div
       ref={containerRef}
-      className="h-[380px] w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] sm:h-[440px]"
-      aria-label={`Interactive map showing authorized location for ${deviceName}`}
+      className="h-[380px] w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] sm:h-[460px]"
+      aria-label={`Interactive map showing exact authorized location for ${deviceName}`}
     />
   );
 }
