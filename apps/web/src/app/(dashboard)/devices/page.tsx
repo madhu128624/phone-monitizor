@@ -99,7 +99,13 @@ export default function DevicesPage() {
       const created = await createPairing(selectedScopes, expiryMinutes);
       setActivePairing(created);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Unable to generate pairing code.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to generate pairing code.';
+      setLocalError(msg);
     } finally {
       setBusy(false);
     }
