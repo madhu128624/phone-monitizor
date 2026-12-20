@@ -4,8 +4,18 @@ export const APP_NAME = 'Phone Monitizor';
 export const APP_TAGLINE = 'Consent-first family device assistance';
 
 export const PAIRING_CODE_LENGTH = 8;
-export const PAIRING_CODE_TTL_MINUTES = 10;
+export const PAIRING_CODE_TTL_MINUTES = 129600; // 3 months default
 export const SESSION_REQUEST_TTL_MINUTES = 5;
+
+export const PAIRING_EXPIRY_OPTIONS = [
+  { label: '10 minutes', shortLabel: '10-minute', minutes: 10 },
+  { label: '24 hours', shortLabel: '24-hour', minutes: 1440 },
+  { label: '7 days', shortLabel: '7-day', minutes: 10080 },
+  { label: '1 month (30 days)', shortLabel: '1-month', minutes: 43200 },
+  { label: '3 months (90 days)', shortLabel: '3-month', minutes: 129600 },
+  { label: '6 months (180 days)', shortLabel: '6-month', minutes: 259200 },
+  { label: '12 months (1 year)', shortLabel: '12-month', minutes: 525600 },
+] as const;
 
 export const SESSION_DURATION_OPTIONS = [5, 10, 15, 30, 60] as const;
 export const LOCATION_DURATION_OPTIONS = [

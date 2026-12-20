@@ -695,7 +695,8 @@ create policy "notif_prefs_update_self"
 
 -- 1. Generate a unique expiring 8-character pairing code (parent only)
 create or replace function public.create_pairing_code(
-  p_requested_permissions text[] default array['location', 'camera', 'screen_share', 'notifications']
+  p_requested_permissions text[] default array['location', 'camera', 'screen_share', 'notifications'],
+  p_expires_in_minutes integer default 129600
 )
 returns public.device_pairings
 language plpgsql
@@ -710,6 +711,7 @@ declare
   v_code text;
   v_attempt integer := 0;
   v_clean_perms text[];
+  v_ttl_minutes integer;
   v_result public.device_pairings;
 begin
   if v_uid is null then
@@ -720,6 +722,8 @@ begin
   if v_role <> 'parent' then
     raise exception 'Only parent accounts can generate pairing invitations.';
   end if;
+
+  v_ttl_minutes := least(greatest(coalesce(p_expires_in_minutes, 129600), 10), 525600);
 
   select array_agg(distinct p) into v_clean_perms
   from unnest(coalesce(p_requested_permissions, array[]::text[])) as p
@@ -744,7 +748,7 @@ begin
   end loop;
 
   insert into public.device_pairings (parent_id, pairing_code, requested_permissions, status, expires_at)
-  values (v_uid, v_code, v_clean_perms, 'pending', timezone('utc', now()) + interval '10 minutes')
+  values (v_uid, v_code, v_clean_perms, 'pending', timezone('utc', now()) + make_interval(mins => v_ttl_minutes))
   returning * into v_result;
 
   insert into public.activity_logs (actor_id, parent_id, event_type, summary, authorization_status, metadata)
@@ -752,9 +756,9 @@ begin
     v_uid,
     v_uid,
     'pairing_created',
-    'Created a pairing invitation valid for 10 minutes.',
+    format('Created a pairing invitation valid for %s minute(s).', v_ttl_minutes),
     'pending',
-    jsonb_build_object('requested_permissions', v_clean_perms, 'expires_at', v_result.expires_at)
+    jsonb_build_object('requested_permissions', v_clean_perms, 'expires_at', v_result.expires_at, 'ttl_minutes', v_ttl_minutes)
   );
 
   return v_result;
@@ -1117,14 +1121,14 @@ end;
 $$;
 
 -- Restrict RPC execute permissions strictly to authenticated users
-revoke execute on function public.create_pairing_code(text[]) from public, anon;
+revoke execute on function public.create_pairing_code(text[], integer) from public, anon;
 revoke execute on function public.preview_pairing_code(text) from public, anon;
 revoke execute on function public.redeem_pairing_code(text, text, text, text, text, text[]) from public, anon;
 revoke execute on function public.respond_session_request(uuid, text) from public, anon;
 revoke execute on function public.stop_monitoring_session(uuid, text) from public, anon;
 revoke execute on function public.disconnect_device(uuid) from public, anon;
 
-grant execute on function public.create_pairing_code(text[]) to authenticated;
+grant execute on function public.create_pairing_code(text[], integer) to authenticated;
 grant execute on function public.preview_pairing_code(text) to authenticated;
 grant execute on function public.redeem_pairing_code(text, text, text, text, text, text[]) to authenticated;
 grant execute on function public.respond_session_request(uuid, text) to authenticated;

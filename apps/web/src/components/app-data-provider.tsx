@@ -57,7 +57,10 @@ interface AppDataContextValue {
   notificationPrefs: NotificationPreference;
   refresh: () => Promise<void>;
   updateProfile: (updates: Pick<Profile, 'full_name' | 'theme_preference'>) => Promise<void>;
-  createPairing: (requestedPermissions: PermissionFeature[]) => Promise<DevicePairing>;
+  createPairing: (
+    requestedPermissions: PermissionFeature[],
+    expiresInMinutes?: number
+  ) => Promise<DevicePairing>;
   previewPairing: (code: string) => Promise<{
     pairing_id: string;
     parent_name: string;
@@ -457,7 +460,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createPairing = useCallback(
-    async (requestedPermissions: PermissionFeature[]): Promise<DevicePairing> => {
+    async (
+      requestedPermissions: PermissionFeature[],
+      expiresInMinutes = 129600
+    ): Promise<DevicePairing> => {
+      const safeMinutes = Math.min(Math.max(Math.round(expiresInMinutes), 10), 525600);
       if (mode === 'preview') {
         const now = new Date();
         const pairing: DevicePairing = {
@@ -468,7 +475,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           pairing_code: generatePairingCode(),
           requested_permissions: requestedPermissions,
           status: 'pending',
-          expires_at: new Date(now.getTime() + 10 * 60_000).toISOString(),
+          expires_at: new Date(now.getTime() + safeMinutes * 60_000).toISOString(),
           approved_at: null,
           revoked_at: null,
           created_at: now.toISOString(),
@@ -484,7 +491,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           summary: `Created expiring pairing code (${requestedPermissions.length} scopes requested).`,
           authorization_status: 'pending',
           duration_seconds: null,
-          metadata: { requested_permissions: requestedPermissions },
+          metadata: { requested_permissions: requestedPermissions, expires_in_minutes: safeMinutes },
         });
         return pairing;
       }
@@ -493,6 +500,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       if (!supabase) throw new Error('Supabase is not configured.');
       const { data, error: err } = await supabase.rpc('create_pairing_code', {
         p_requested_permissions: requestedPermissions,
+        p_expires_in_minutes: safeMinutes,
       });
       if (err) throw err;
       await refresh();

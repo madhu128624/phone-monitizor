@@ -16,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PAIRING_CODE_TTL_MINUTES,
+  PAIRING_EXPIRY_OPTIONS,
   PERMISSION_META,
   formatPairingCode,
   formatRelativeTime,
@@ -44,6 +46,10 @@ export default function DevicesPage() {
     'screen_share',
     'notifications',
   ]);
+  const [expiryMinutes, setExpiryMinutes] = useState<number>(PAIRING_CODE_TTL_MINUTES);
+  const selectedExpiry =
+    PAIRING_EXPIRY_OPTIONS.find((opt) => opt.minutes === expiryMinutes) ??
+    PAIRING_EXPIRY_OPTIONS[4];
   const [activePairing, setActivePairing] = useState<DevicePairing | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -90,7 +96,7 @@ export default function DevicesPage() {
     }
     try {
       setBusy(true);
-      const created = await createPairing(selectedScopes);
+      const created = await createPairing(selectedScopes, expiryMinutes);
       setActivePairing(created);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Unable to generate pairing code.');
@@ -193,15 +199,36 @@ export default function DevicesPage() {
                 <p className="text-[13px] text-[var(--danger)]">{localError}</p>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-end gap-4 pt-1">
+                <div className="min-w-[210px]">
+                  <label
+                    htmlFor="pairing-expiry"
+                    className="mb-1.5 block text-[12.5px] font-medium text-[var(--text-secondary)]"
+                  >
+                    Invitation code validity
+                  </label>
+                  <select
+                    id="pairing-expiry"
+                    value={expiryMinutes}
+                    onChange={(e) => setExpiryMinutes(Number(e.target.value))}
+                    className="g-input py-2 text-[13.5px]"
+                  >
+                    {PAIRING_EXPIRY_OPTIONS.map((opt) => (
+                      <option key={opt.minutes} value={opt.minutes}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <button type="button" onClick={handleGenerate} disabled={busy} className="g-btn-primary">
                   <KeyRound className="h-4 w-4" />
-                  {busy ? 'Generating…' : 'Generate 10-minute code & QR'}
+                  {busy ? 'Generating…' : `Generate ${selectedExpiry.shortLabel} code & QR`}
                 </button>
-                <span className="text-[12.5px] text-[var(--text-secondary)]">
-                  Single-use code · expires automatically after 10 minutes
-                </span>
               </div>
+              <p className="text-[12.5px] text-[var(--text-secondary)]">
+                Single-use invitation code. Once paired, the device stays connected indefinitely (for months or years) until disconnected.
+              </p>
             </div>
           ) : (
             <div className="mt-6 grid gap-6 md:grid-cols-[240px_1fr] md:items-center">
@@ -255,14 +282,17 @@ export default function DevicesPage() {
                   <Link href="/child" className="font-medium text-[var(--accent)] hover:underline">
                     Child Device View
                   </Link>
-                  ) and enter this code. Expires at{' '}
+                  ) and enter this code. Code expires{' '}
                   <strong className="text-[var(--text-primary)]">
-                    {new Date(activePairing.expires_at).toLocaleTimeString([], {
+                    {new Date(activePairing.expires_at).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
                   </strong>
-                  .
+                  . Once approved, the connection itself stays active until disconnected.
                 </p>
               </div>
             </div>
@@ -361,7 +391,14 @@ export default function DevicesPage() {
                     {formatPairingCode(p.pairing_code)}
                   </div>
                   <div className="text-[12.5px] text-[var(--text-secondary)]">
-                    Expires {new Date(p.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    Expires{' '}
+                    {new Date(p.expires_at).toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                     {' · '}
                     {p.requested_permissions.map((f) => PERMISSION_META[f].shortLabel).join(', ')}
                   </div>
