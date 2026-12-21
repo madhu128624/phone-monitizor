@@ -11,5 +11,7 @@ export async function POST(request: NextRequest) {
     }
   }
   revalidatePath('/', 'layout');
-  return NextResponse.redirect(new URL('/login', request.url), { status: 302 });
+  const rawRole = request.nextUrl.searchParams.get('role');
+  const target = rawRole === 'child' ? '/login?role=child' : '/login';
+  return NextResponse.redirect(new URL(target, request.url), { status: 302 });
 }

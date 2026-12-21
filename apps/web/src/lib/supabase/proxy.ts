@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSupabasePublicConfig } from './config';
 
-const PROTECTED_PREFIXES = [
+const PARENT_PREFIXES = [
   '/overview',
   '/devices',
   '/location',
@@ -11,8 +11,9 @@ const PROTECTED_PREFIXES = [
   '/permissions',
   '/settings',
   '/profile',
-  '/child',
 ];
+
+const PROTECTED_PREFIXES = [...PARENT_PREFIXES, '/child'];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -40,7 +41,8 @@ export async function updateSession(request: NextRequest) {
 
   // Always call getClaims() immediately after createServerClient to refresh JWT cookies safely.
   const { data } = await supabase.auth.getClaims();
-  const isAuthenticated = Boolean(data?.claims?.sub);
+  const userId = data?.claims?.sub ?? null;
+  const isAuthenticated = Boolean(userId);
   const { pathname } = request.nextUrl;
 
   const isProtected = PROTECTED_PREFIXES.some(
@@ -51,7 +53,29 @@ export async function updateSession(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     loginUrl.searchParams.set('next', pathname);
+    if (pathname === '/child' || pathname.startsWith('/child/')) {
+      loginUrl.searchParams.set('role', 'child');
+    }
     return NextResponse.redirect(loginUrl);
+  }
+
+  const isParentRoute = PARENT_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+
+  if (isAuthenticated && userId && isParentRoute) {
+    const { data: prof } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (prof?.role === 'child') {
+      const childUrl = request.nextUrl.clone();
+      childUrl.pathname = '/child';
+      childUrl.search = '';
+      return NextResponse.redirect(childUrl);
+    }
   }
 
   return supabaseResponse;
