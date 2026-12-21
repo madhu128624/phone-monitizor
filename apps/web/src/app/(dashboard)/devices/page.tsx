@@ -111,9 +111,13 @@ export default function DevicesPage() {
   }
 
   async function handleCopy(code: string) {
-    await navigator.clipboard.writeText(formatPairingCode(code));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard?.writeText(formatPairingCode(code));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setLocalError('Copy blocked by browser permissions. Copy the code manually.');
+    }
   }
 
   async function handleDisconnect(deviceId: string) {
@@ -275,11 +279,15 @@ export default function DevicesPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {activePairing.requested_permissions.map((f) => (
-                    <StatusBadge key={f} tone="accent">
-                      {PERMISSION_META[f].shortLabel}
-                    </StatusBadge>
-                  ))}
+                  {activePairing.requested_permissions.map((f) => {
+                    const meta = PERMISSION_META[f];
+                    if (!meta) return null;
+                    return (
+                      <StatusBadge key={f} tone="accent">
+                        {meta.shortLabel}
+                      </StatusBadge>
+                    );
+                  })}
                 </div>
 
                 <p className="text-[13.5px] text-[var(--text-secondary)]">
@@ -335,11 +343,15 @@ export default function DevicesPage() {
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {device.permissions.map((perm) => (
-                  <StatusBadge key={perm.id} tone={perm.is_granted ? 'success' : 'neutral'}>
-                    {PERMISSION_META[perm.feature].shortLabel}: {perm.is_granted ? 'Allowed' : 'Off'}
-                  </StatusBadge>
-                ))}
+                {device.permissions.map((perm) => {
+                  const meta = PERMISSION_META[perm.feature];
+                  if (!meta) return null;
+                  return (
+                    <StatusBadge key={perm.id} tone={perm.is_granted ? 'success' : 'neutral'}>
+                      {meta.shortLabel}: {perm.is_granted ? 'Allowed' : 'Off'}
+                    </StatusBadge>
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
@@ -405,7 +417,10 @@ export default function DevicesPage() {
                       minute: '2-digit',
                     })}
                     {' · '}
-                    {p.requested_permissions.map((f) => PERMISSION_META[f].shortLabel).join(', ')}
+                    {p.requested_permissions
+                      .map((f) => PERMISSION_META[f]?.shortLabel)
+                      .filter(Boolean)
+                      .join(', ')}
                   </div>
                 </div>
                 <button

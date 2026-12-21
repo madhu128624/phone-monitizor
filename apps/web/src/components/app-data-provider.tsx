@@ -340,12 +340,52 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
       if (profRes.data) setProfile(profRes.data as Profile);
       if (devRes.data) setRawDevices(devRes.data as Device[]);
-      if (permRes.data) setPermissions(permRes.data as DevicePermission[]);
-      if (pairRes.data) setPairings(pairRes.data as DevicePairing[]);
-      if (reqRes.data) setSessionRequests(reqRes.data as SessionRequest[]);
-      if (sessRes.data) setSessions(sessRes.data as MonitoringSession[]);
+      if (permRes.data) {
+        setPermissions(
+          (permRes.data as DevicePermission[]).filter(
+            (p) => p.feature === 'location' || p.feature === 'camera' || p.feature === 'notifications'
+          )
+        );
+      }
+      if (pairRes.data) {
+        setPairings(
+          (pairRes.data as DevicePairing[]).map((p) => {
+            const cleaned = Array.isArray(p.requested_permissions)
+              ? p.requested_permissions.filter(
+                  (f): f is PermissionFeature =>
+                    f === 'location' || f === 'camera' || f === 'notifications'
+                )
+              : [];
+            return {
+              ...p,
+              requested_permissions:
+                cleaned.length > 0 ? cleaned : ['location', 'camera', 'notifications'],
+            };
+          })
+        );
+      }
+      if (reqRes.data) {
+        setSessionRequests(
+          (reqRes.data as SessionRequest[]).filter(
+            (r) => r.session_type === 'camera' || r.session_type === 'location'
+          )
+        );
+      }
+      if (sessRes.data) {
+        setSessions(
+          (sessRes.data as MonitoringSession[]).filter(
+            (s) => s.session_type === 'camera' || s.session_type === 'location'
+          )
+        );
+      }
       if (locRes.data) setLocationHistory(locRes.data as LocationUpdate[]);
-      if (logRes.data) setActivityLogs(logRes.data as ActivityLog[]);
+      if (logRes.data) {
+        setActivityLogs(
+          (logRes.data as ActivityLog[]).filter(
+            (l) => !String(l.event_type ?? '').startsWith('screen_session')
+          )
+        );
+      }
       if (prefRes.data) {
         setNotificationPrefs(prefRes.data as NotificationPreference);
       } else {
@@ -526,10 +566,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         pairing_id: string;
         parent_name: string;
         parent_email: string;
-        requested_permissions: PermissionFeature[];
+        requested_permissions: string[] | null;
         expires_at: string;
       }>;
-      return rows[0] ?? null;
+      const first = rows[0];
+      if (!first) return null;
+      const fallbackFeatures: PermissionFeature[] = ['location', 'camera', 'notifications'];
+      const filteredPerms = (
+        Array.isArray(first.requested_permissions) ? first.requested_permissions : []
+      ).filter(
+        (f): f is PermissionFeature =>
+          f === 'location' || f === 'camera' || f === 'notifications'
+      );
+      return {
+        ...first,
+        requested_permissions:
+          filteredPerms.length > 0 ? filteredPerms : fallbackFeatures,
+      };
     },
     [mode, pairings, profile]
   );

@@ -506,21 +506,25 @@ export default function ChildDevicePage() {
 
                 <div className="space-y-2">
                   <div className="text-[13px] font-medium">Permissions requested:</div>
-                  {pairingPreview.requested_permissions.map((feat) => (
-                    <label key={feat} className="flex items-center gap-2.5 text-[13.5px] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedGrants.includes(feat)}
-                        onChange={() =>
-                          setSelectedGrants((prev) =>
-                            prev.includes(feat) ? prev.filter((x) => x !== feat) : [...prev, feat]
-                          )
-                        }
-                        className="h-4 w-4 accent-[#007AFF]"
-                      />
-                      <span>{PERMISSION_META[feat].label}</span>
-                    </label>
-                  ))}
+                  {pairingPreview.requested_permissions.map((feat) => {
+                    const meta = PERMISSION_META[feat];
+                    if (!meta) return null;
+                    return (
+                      <label key={feat} className="flex items-center gap-2.5 text-[13.5px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedGrants.includes(feat)}
+                          onChange={() =>
+                            setSelectedGrants((prev) =>
+                              prev.includes(feat) ? prev.filter((x) => x !== feat) : [...prev, feat]
+                            )
+                          }
+                          className="h-4 w-4 accent-[#007AFF]"
+                        />
+                        <span>{meta.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
 
                 <div className="flex gap-3">
@@ -940,21 +944,25 @@ export default function ChildDevicePage() {
 
               <div className="space-y-2">
                 <div className="text-[13px] font-medium">Choose permissions to allow:</div>
-                {pairingPreview.requested_permissions.map((feat) => (
-                  <label key={feat} className="flex items-center gap-2.5 text-[13.5px] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedGrants.includes(feat)}
-                      onChange={() =>
-                        setSelectedGrants((prev) =>
-                          prev.includes(feat) ? prev.filter((x) => x !== feat) : [...prev, feat]
-                        )
-                      }
-                      className="h-4 w-4 accent-[#007AFF]"
-                    />
-                    <span>{PERMISSION_META[feat].label}</span>
-                  </label>
-                ))}
+                {pairingPreview.requested_permissions.map((feat) => {
+                  const meta = PERMISSION_META[feat];
+                  if (!meta) return null;
+                  return (
+                    <label key={feat} className="flex items-center gap-2.5 text-[13.5px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={selectedGrants.includes(feat)}
+                        onChange={() =>
+                          setSelectedGrants((prev) =>
+                            prev.includes(feat) ? prev.filter((x) => x !== feat) : [...prev, feat]
+                          )
+                        }
+                        className="h-4 w-4 accent-[#007AFF]"
+                      />
+                      <span>{meta.label}</span>
+                    </label>
+                  );
+                })}
               </div>
 
               <div className="flex gap-3">

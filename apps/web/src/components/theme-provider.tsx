@@ -37,14 +37,22 @@ function subscribe(cb: () => void) {
 }
 
 function getModeSnapshot(): ThemeMode {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+  } catch {
+    return 'system';
+  }
 }
 
 function getResolvedSnapshot(): 'light' | 'dark' {
   const mode = getModeSnapshot();
   if (mode === 'system') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
   }
   return mode;
 }
