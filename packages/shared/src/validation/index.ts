@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 export const userRoleSchema = z.enum(['parent', 'child']);
 export const devicePlatformSchema = z.enum(['android', 'ios', 'windows', 'macos', 'web']);
-export const permissionFeatureSchema = z.enum(['location', 'camera', 'screen_share', 'notifications']);
+export const permissionFeatureSchema = z.enum(['location', 'camera', 'notifications']);
 export const locationSharingModeSchema = z.enum(['off', 'one_time', 'time_limited', 'ongoing']);
-export const sessionTypeSchema = z.enum(['camera', 'screen_share', 'location']);
+export const sessionTypeSchema = z.enum(['camera', 'location']);
 export const cameraFacingSchema = z.enum(['front', 'rear']);
 
 export const loginSchema = z.object({
@@ -95,7 +95,6 @@ export const notificationPreferencesSchema = z.object({
   pairing_requests: z.boolean(),
   pairing_approvals: z.boolean(),
   camera_requests: z.boolean(),
-  screen_share_requests: z.boolean(),
   session_ended: z.boolean(),
   permission_revoked: z.boolean(),
   push_enabled: z.boolean(),

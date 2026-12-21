@@ -34,7 +34,6 @@ const DEFAULT_PREFS = (userId: string): NotificationPreference => ({
   pairing_requests: true,
   pairing_approvals: true,
   camera_requests: true,
-  screen_share_requests: true,
   session_ended: true,
   permission_revoked: true,
   push_enabled: true,
@@ -168,7 +167,7 @@ function makePreviewSeed() {
     updated_at: iso(38),
   };
 
-  const perms = (deviceId: string, cam: boolean, screen: boolean, loc: boolean): DevicePermission[] => [
+  const perms = (deviceId: string, cam: boolean, loc: boolean): DevicePermission[] => [
     {
       id: `${deviceId}-location`,
       device_id: deviceId,
@@ -189,18 +188,6 @@ function makePreviewSeed() {
       grant_mode: cam ? 'session_only' : 'disabled',
       os_permission_status: 'undetermined',
       granted_at: cam ? iso(1440) : null,
-      revoked_at: null,
-      expires_at: null,
-      updated_at: iso(60),
-    },
-    {
-      id: `${deviceId}-screen_share`,
-      device_id: deviceId,
-      feature: 'screen_share',
-      is_granted: screen,
-      grant_mode: screen ? 'session_only' : 'disabled',
-      os_permission_status: 'undetermined',
-      granted_at: screen ? iso(1440) : null,
       revoked_at: null,
       expires_at: null,
       updated_at: iso(60),
@@ -265,8 +252,8 @@ function makePreviewSeed() {
     profile,
     rawDevices: [device1, device2],
     permissions: [
-      ...perms(device1.id, true, true, true),
-      ...perms(device2.id, false, true, true),
+      ...perms(device1.id, true, true),
+      ...perms(device2.id, false, true),
     ],
     pairings: [] as DevicePairing[],
     sessionRequests: [] as SessionRequest[],
@@ -583,7 +570,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           updated_at: nowIso,
         };
         const newPerms: DevicePermission[] = (
-          ['location', 'camera', 'screen_share', 'notifications'] as PermissionFeature[]
+          ['location', 'camera', 'notifications'] as PermissionFeature[]
         ).map((feat) => {
           const granted =
             input.grantedPermissions.includes(feat) &&
@@ -822,7 +809,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           event_type:
             input.sessionType === 'camera'
               ? 'camera_session_requested'
-              : 'screen_session_requested',
+              : 'location_sharing_started',
           summary: `Requested ${input.sessionType.replace('_', ' ')} session on ${dev.name}: "${input.reason}"`,
           authorization_status: 'pending',
           duration_seconds: null,
@@ -881,7 +868,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             event_type:
               req.session_type === 'camera'
                 ? 'camera_session_declined'
-                : 'screen_session_declined',
+                : 'location_sharing_stopped',
             summary: `Device owner declined ${req.session_type.replace('_', ' ')} request on ${dev?.name ?? 'device'}.`,
             authorization_status: 'declined',
             duration_seconds: null,
@@ -915,7 +902,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           event_type:
             req.session_type === 'camera'
               ? 'camera_session_started'
-              : 'screen_session_started',
+              : 'location_sharing_started',
           summary: `Approved ${req.session_type.replace('_', ' ')} session on ${dev?.name ?? 'device'}.`,
           authorization_status: 'authorized',
           duration_seconds: null,
@@ -964,7 +951,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           device_id: target.device_id,
           device_name: dev?.name ?? null,
           event_type:
-            target.session_type === 'camera' ? 'camera_session_ended' : 'screen_session_ended',
+            target.session_type === 'camera' ? 'camera_session_ended' : 'location_sharing_stopped',
           summary: `Ended ${target.session_type.replace('_', ' ')} session on ${dev?.name ?? 'device'}.`,
           authorization_status: 'authorized',
           duration_seconds: dur,

@@ -11,7 +11,7 @@ import {
   KeyRound,
   LogOut,
   MapPin,
-  MonitorUp,
+  RefreshCw,
   ShieldCheck,
   Square,
   Trash2,
@@ -20,11 +20,12 @@ import {
 import {
   PERMISSION_META,
   formatPairingCode,
+  type CameraFacing,
   type PermissionFeature,
 } from '@guardian/shared';
 import { useAppData } from '@/components/app-data-provider';
 import { createClient } from '@/lib/supabase/client';
-import { createSessionSignaling, getIceServers, makeControlSignal } from '@/lib/webrtc';
+import { createSessionSignaling, fetchIceServers, makeControlSignal } from '@/lib/webrtc';
 import { BrandMark } from '@/components/brand-mark';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { StatusBadge, ToggleSwitch } from '@/components/ui';
@@ -62,9 +63,9 @@ export default function ChildDevicePage() {
   const [wizardNote, setWizardNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Active sharing stream started ONLY by explicit device-owner tap
+  // Active camera stream started ONLY after explicit device-owner approval
   const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
-  const [activeStreamKind, setActiveStreamKind] = useState<'camera' | 'screen_share' | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>('front');
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const sigRef = useRef<ReturnType<typeof createSessionSignaling> | null>(null);
@@ -254,27 +255,26 @@ export default function ChildDevicePage() {
     );
   }
 
-  async function handleStartApprovedStream(sessionId: string, kind: 'camera' | 'screen_share') {
-    let stream: MediaStream;
-    if (kind === 'camera') {
-      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-    } else {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    }
-
-    stream.getVideoTracks()[0]?.addEventListener('ended', () => {
-      void handleStopAllSharing(sessionId, 'Stopped from OS sharing indicator');
+  async function handleStartCameraStream(sessionId: string, facing: CameraFacing = 'front') {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing === 'rear' ? 'environment' : 'user' },
+      audio: false,
     });
 
+    stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+      void handleStopAllSharing(sessionId, 'Stopped from OS camera indicator');
+    });
+
+    setCameraFacing(facing);
     setActiveStream(stream);
-    setActiveStreamKind(kind);
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-    // Broadcast WebRTC offer across Supabase Realtime if connected
+    // Broadcast WebRTC offer across Supabase Realtime using STUN + optional TURN
     if (mode === 'supabase' && profile) {
       const supabase = createClient();
       if (supabase) {
-        const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+        const ice = await fetchIceServers();
+        const pc = new RTCPeerConnection({ iceServers: ice.iceServers });
         pcRef.current = pc;
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
@@ -286,7 +286,6 @@ export default function ChildDevicePage() {
           } else if (msg.type === 'ice-candidate') {
             await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
           } else if (msg.type === 'session-control' && msg.action === 'peer-ready' && lastOfferSdp) {
-            // Re-send offer if parent joined the Realtime channel after approval
             await sig.send({
               type: 'offer',
               sessionId,
@@ -335,12 +334,35 @@ export default function ChildDevicePage() {
     }
   }
 
-  async function handleRespond(requestId: string, kind: 'camera' | 'screen_share' | 'location', decision: 'approve' | 'decline') {
+  async function handleFlipCamera() {
+    if (!activeStream || !activeSession) return;
+    const nextFacing: CameraFacing = cameraFacing === 'front' ? 'rear' : 'front';
+    const nextStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: nextFacing === 'rear' ? 'environment' : 'user' },
+      audio: false,
+    });
+    const nextTrack = nextStream.getVideoTracks()[0];
+    const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === 'video');
+    if (sender && nextTrack) {
+      await sender.replaceTrack(nextTrack);
+    }
+    activeStream.getTracks().forEach((t) => t.stop());
+    setCameraFacing(nextFacing);
+    setActiveStream(nextStream);
+    if (localVideoRef.current) localVideoRef.current.srcObject = nextStream;
+  }
+
+  async function handleRespond(
+    requestId: string,
+    kind: 'camera' | 'location',
+    decision: 'approve' | 'decline',
+    preferredFacing?: CameraFacing | null
+  ) {
     const created = await respondToRequest(requestId, decision);
     if (decision === 'approve' && created) {
-      if (kind === 'camera' || kind === 'screen_share') {
+      if (kind === 'camera') {
         try {
-          await handleStartApprovedStream(created.id, kind);
+          await handleStartCameraStream(created.id, preferredFacing ?? 'front');
         } catch {
           // If OS prompt declined, keep session stopped transparently
           await stopSession(created.id, 'OS permission prompt declined');
@@ -363,7 +385,6 @@ export default function ChildDevicePage() {
   async function handleStopAllSharing(sessionId?: string, reason = 'Stopped by device owner') {
     activeStream?.getTracks().forEach((t) => t.stop());
     setActiveStream(null);
-    setActiveStreamKind(null);
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
 
     if (sessionId && profile && sigRef.current) {
@@ -562,21 +583,33 @@ export default function ChildDevicePage() {
                 <span className="h-3 w-3 rounded-full bg-[var(--danger)] animate-live-dot" />
                 <div>
                   <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">
-                    Sharing {(activeStreamKind ?? activeSession?.session_type ?? 'session').replace('_', ' ')} right now
+                    Camera session active ({cameraFacing === 'rear' ? 'Rear' : 'Front'})
                   </h2>
                   <p className="text-[13px] text-[var(--text-secondary)]">
-                    You are in control. Tap Stop Sharing to end immediately.
+                    You are in control. Tap Stop Camera Sharing to end immediately.
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleStopAllSharing(activeSession?.id)}
-                className="g-btn-danger px-5 py-2.5 text-[14.5px]"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                Stop Sharing
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {activeStream ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleFlipCamera()}
+                    className="g-btn-secondary py-2 px-4 text-[13.5px]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Flip
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void handleStopAllSharing(activeSession?.id)}
+                  className="g-btn-danger px-5 py-2.5 text-[14.5px]"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  Stop Camera Sharing
+                </button>
+              </div>
             </div>
             {activeStream ? (
               <video
@@ -600,8 +633,6 @@ export default function ChildDevicePage() {
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)]">
                     {req.session_type === 'camera' ? (
                       <Camera className="h-5 w-5" />
-                    ) : req.session_type === 'screen_share' ? (
-                      <MonitorUp className="h-5 w-5" />
                     ) : (
                       <MapPin className="h-5 w-5" />
                     )}
@@ -631,7 +662,9 @@ export default function ChildDevicePage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleRespond(req.id, req.session_type, 'approve')}
+                    onClick={() =>
+                      void handleRespond(req.id, req.session_type, 'approve', req.camera_facing)
+                    }
                     className="g-btn-primary py-2.5 text-[14.5px]"
                   >
                     <Check className="h-4 w-4" />
@@ -649,7 +682,6 @@ export default function ChildDevicePage() {
           const locPerm = setupDevice.permissions.find((p) => p.feature === 'location');
           const camPerm = setupDevice.permissions.find((p) => p.feature === 'camera');
           const notifPerm = setupDevice.permissions.find((p) => p.feature === 'notifications');
-          const screenPerm = setupDevice.permissions.find((p) => p.feature === 'screen_share');
 
           return (
             <section className="g-card border-[var(--accent)]/40 p-6 space-y-5 animate-fade-up">
@@ -662,7 +694,7 @@ export default function ChildDevicePage() {
                     Grant device permissions for {setupDevice.name}
                   </h2>
                   <p className="mt-1 text-[13.5px] text-[var(--text-secondary)]">
-                    Approve each OS permission below. Camera and screen sharing still ask your confirmation before every live session and always display native OS indicators.
+                    Approve each OS permission below. Camera sessions still require explicit approval and keep native OS privacy indicators visible.
                   </p>
                 </div>
                 <button
@@ -744,7 +776,7 @@ export default function ChildDevicePage() {
                         ) : null}
                       </div>
                       <p className="text-[12.5px] text-[var(--text-secondary)]">
-                        Get notified whenever your parent requests camera, screen, or location help.
+                        Get notified whenever your parent requests camera or location help.
                       </p>
                     </div>
                   </div>
@@ -755,35 +787,6 @@ export default function ChildDevicePage() {
                   >
                     {notifPerm?.os_permission_status === 'granted' ? 'Granted' : 'Allow Alerts'}
                   </button>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div className="flex items-start gap-3">
-                    <MonitorUp className="mt-0.5 h-5 w-5 text-[var(--accent)]" />
-                    <div>
-                      <div className="flex items-center gap-2 text-[14.5px] font-semibold">
-                        Screen Mirroring
-                        <StatusBadge tone={screenPerm?.is_granted ? 'success' : 'neutral'}>
-                          {screenPerm?.is_granted ? 'Enabled' : 'Off'}
-                        </StatusBadge>
-                      </div>
-                      <p className="text-[12.5px] text-[var(--text-secondary)]">
-                        Android (`MediaProjection`), iOS (`ReplayKit`), and desktop browsers always show the system screen-capture prompt when a session starts — it cannot be permanently pre-granted silently.
-                      </p>
-                    </div>
-                  </div>
-                  <ToggleSwitch
-                    checked={screenPerm?.is_granted ?? false}
-                    label="Allow screen sharing requests"
-                    onChange={(next) =>
-                      void updatePermission(
-                        setupDevice.id,
-                        'screen_share',
-                        next,
-                        next ? 'session_only' : 'disabled'
-                      )
-                    }
-                  />
                 </div>
               </div>
 
@@ -830,7 +833,7 @@ export default function ChildDevicePage() {
 
           {myDevice ? (
             <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] pt-2">
-              {(['location', 'camera', 'screen_share', 'notifications'] as PermissionFeature[]).map(
+              {(['location', 'camera', 'notifications'] as PermissionFeature[]).map(
                 (feat) => {
                   const perm = myDevice.permissions.find((p) => p.feature === feat);
                   const granted = perm?.is_granted ?? false;

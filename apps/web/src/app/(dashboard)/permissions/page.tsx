@@ -83,7 +83,7 @@ export default function PermissionsPage() {
             ) : null}
 
             <div className="g-card divide-y divide-[var(--border)] overflow-hidden">
-              {(['location', 'camera', 'screen_share', 'notifications'] as PermissionFeature[]).map(
+              {(['location', 'camera', 'notifications'] as PermissionFeature[]).map(
                 (feat) => {
                   const meta = PERMISSION_META[feat];
                   const perm = device.permissions.find((p) => p.feature === feat);

@@ -1,4 +1,4 @@
-import { ALLOWED_PAIRING_ALPHABET, PAIRING_CODE_LENGTH } from './constants/index';
+import { ALLOWED_PAIRING_ALPHABET, PAIRING_CODE_LENGTH } from './constants/index.ts';
 
 export function formatPairingCode(raw: string): string {
   const clean = raw

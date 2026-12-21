@@ -4,11 +4,11 @@ export type DevicePlatform = 'android' | 'ios' | 'windows' | 'macos' | 'web';
 
 export type PairingStatus = 'pending' | 'approved' | 'expired' | 'revoked' | 'declined';
 
-export type PermissionFeature = 'location' | 'camera' | 'screen_share' | 'notifications';
+export type PermissionFeature = 'location' | 'camera' | 'notifications';
 
 export type LocationSharingMode = 'off' | 'one_time' | 'time_limited' | 'ongoing';
 
-export type SessionType = 'camera' | 'screen_share' | 'location';
+export type SessionType = 'camera' | 'location';
 
 export type SessionStatus =
   | 'pending'
@@ -40,11 +40,7 @@ export type ActivityEventType =
   | 'camera_session_requested'
   | 'camera_session_started'
   | 'camera_session_ended'
-  | 'camera_session_declined'
-  | 'screen_session_requested'
-  | 'screen_session_started'
-  | 'screen_session_ended'
-  | 'screen_session_declined';
+  | 'camera_session_declined';
 
 export interface Profile {
   id: string;
@@ -173,7 +169,6 @@ export interface NotificationPreference {
   pairing_requests: boolean;
   pairing_approvals: boolean;
   camera_requests: boolean;
-  screen_share_requests: boolean;
   session_ended: boolean;
   permission_revoked: boolean;
   push_enabled: boolean;
@@ -194,7 +189,7 @@ export interface DeviceWithDetails extends Device {
 
 /**
  * WebRTC signaling payload sent over authenticated Supabase Realtime channels
- * scoped per authorized session: `guardian:session:${sessionId}`.
+ * scoped per authorized camera session: `guardian:session:${sessionId}`.
  */
 export type WebRTCSignalMessage =
   | {

@@ -17,7 +17,7 @@ import {
 } from '@guardian/shared';
 import { useAppData } from '@/components/app-data-provider';
 import { createClient } from '@/lib/supabase/client';
-import { createSessionSignaling, getIceServers, makeControlSignal } from '@/lib/webrtc';
+import { createSessionSignaling, fetchIceServers, makeControlSignal } from '@/lib/webrtc';
 import { EmptyState, SectionHeader, StatusBadge } from '@/components/ui';
 
 export default function CameraPage() {
@@ -38,6 +38,7 @@ export default function CameraPage() {
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [connState, setConnState] = useState<string>('idle');
+  const [hasTurn, setHasTurn] = useState<boolean | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
   // Explicit local browser preview (strictly user-clicked, never remote stealth)
@@ -81,69 +82,92 @@ export default function CameraPage() {
     if (!supabase) return;
 
     let cancelled = false;
-    const pc = new RTCPeerConnection({ iceServers: getIceServers() });
-    pcRef.current = pc;
+    let pc: RTCPeerConnection | null = null;
+    let sig: ReturnType<typeof createSessionSignaling> | null = null;
 
-    pc.ontrack = (event) => {
-      const remote = event.streams[0];
-      if (remote && videoRef.current) {
-        videoRef.current.srcObject = remote;
-        setConnState('connected');
-      }
-    };
+    async function connectReceiver() {
+      const ice = await fetchIceServers();
+      if (cancelled || !supabase || !activeCameraSessionId || !profileId) return;
+      setHasTurn(ice.hasTurn);
 
-    pc.onconnectionstatechange = () => {
-      if (!cancelled) setConnState(pc.connectionState);
-    };
+      const peer = new RTCPeerConnection({ iceServers: ice.iceServers });
+      pc = peer;
+      pcRef.current = peer;
 
-    const sig = createSessionSignaling(supabase, activeCameraSessionId, profileId, async (msg) => {
-      if (msg.type === 'offer') {
-        await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        if (answer.sdp) {
-          await sig.send({
-            type: 'answer',
+      peer.ontrack = (event) => {
+        const remote = event.streams[0];
+        if (remote && videoRef.current) {
+          videoRef.current.srcObject = remote;
+          setConnState('connected');
+        }
+      };
+
+      peer.onconnectionstatechange = () => {
+        if (!cancelled) setConnState(peer.connectionState);
+      };
+
+      const signaling = createSessionSignaling(
+        supabase,
+        activeCameraSessionId,
+        profileId,
+        async (msg) => {
+          if (msg.type === 'offer') {
+            await peer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            const answer = await peer.createAnswer();
+            await peer.setLocalDescription(answer);
+            if (answer.sdp) {
+              await signaling.send({
+                type: 'answer',
+                sessionId: activeCameraSessionId,
+                senderId: profileId,
+                senderRole: 'parent',
+                sdp: { type: 'answer', sdp: answer.sdp },
+                sentAt: new Date().toISOString(),
+              });
+            }
+          } else if (msg.type === 'ice-candidate') {
+            await peer.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } else if (
+            msg.type === 'session-control' &&
+            (msg.action === 'stop' || msg.action === 'track-ended')
+          ) {
+            setConnState('stopped');
+            if (videoRef.current) videoRef.current.srcObject = null;
+          }
+        }
+      );
+      sig = signaling;
+      sigRef.current = signaling;
+
+      peer.onicecandidate = (event) => {
+        if (event.candidate) {
+          void signaling.send({
+            type: 'ice-candidate',
             sessionId: activeCameraSessionId,
             senderId: profileId,
             senderRole: 'parent',
-            sdp: { type: 'answer', sdp: answer.sdp },
+            candidate: event.candidate.toJSON() as {
+              candidate: string;
+              sdpMid: string | null;
+              sdpMLineIndex: number | null;
+            },
             sentAt: new Date().toISOString(),
           });
         }
-      } else if (msg.type === 'ice-candidate') {
-        await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-      } else if (msg.type === 'session-control' && (msg.action === 'stop' || msg.action === 'track-ended')) {
-        setConnState('stopped');
-        if (videoRef.current) videoRef.current.srcObject = null;
-      }
-    });
-    sigRef.current = sig;
+      };
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        void sig.send({
-          type: 'ice-candidate',
-          sessionId: activeCameraSessionId,
-          senderId: profileId,
-          senderRole: 'parent',
-          candidate: event.candidate.toJSON() as {
-            candidate: string;
-            sdpMid: string | null;
-            sdpMLineIndex: number | null;
-          },
-          sentAt: new Date().toISOString(),
-        });
-      }
-    };
+      void signaling.send(
+        makeControlSignal(activeCameraSessionId, profileId, 'parent', 'peer-ready')
+      );
+    }
 
-    void sig.send(makeControlSignal(activeCameraSessionId, profileId, 'parent', 'peer-ready'));
+    void connectReceiver();
 
     return () => {
       cancelled = true;
-      pc.close();
+      pc?.close();
       pcRef.current = null;
-      void sig.close();
+      if (sig) void sig.close();
       sigRef.current = null;
     };
   }, [mode, activeCameraSessionId, profileId]);
@@ -396,7 +420,7 @@ export default function CameraPage() {
 
             <div className="rounded-xl bg-[var(--surface-muted)] p-3 text-[12px] text-[var(--text-secondary)]">
               <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-[var(--success)]" />
-              Encrypted peer-to-peer WebRTC media transport. Native camera LED/indicator stays visible.
+              Encrypted peer-to-peer WebRTC ({hasTurn ? 'STUN + TURN relay' : 'STUN'} across different networks). Native camera LED/indicator stays visible.
               {pendingCameraReq ? (
                 <div className="mt-2">
                   Review this pending request in{' '}

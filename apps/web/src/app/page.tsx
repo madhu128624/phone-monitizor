@@ -3,8 +3,8 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  Globe,
   MapPin,
-  MonitorUp,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
@@ -17,25 +17,25 @@ const FEATURES = [
     icon: MapPin,
     title: 'Authorized Live Location',
     description:
-      'One-time, timed, or ongoing sharing on an interactive OpenStreetMap view. Zero coordinates are collected when sharing is turned off.',
+      'Exact location pins with accuracy radius, timestamp, and one-time, timed, or ongoing sharing. Zero coordinates are collected when turned off.',
   },
   {
     icon: Camera,
-    title: 'Consent-First Camera Help',
+    title: 'Remote Camera Assistance',
     description:
-      'Every camera check requires explicit device-owner approval and keeps native OS camera indicators visible throughout.',
-  },
-  {
-    icon: MonitorUp,
-    title: 'Transparent Screen Sharing',
-    description:
-      'Uses Android MediaProjection, iOS ReplayKit, and desktop browser capture over encrypted WebRTC across different networks.',
+      'Encrypted peer-to-peer WebRTC camera sessions over any Wi-Fi or mobile carrier network, with visible OS privacy indicators and instant Stop controls.',
   },
   {
     icon: Smartphone,
-    title: 'Expiring Device Pairing',
+    title: 'Pair Once, Stay Connected',
     description:
-      'Pair phones and laptops with single-use 8-character codes or QR scans after reviewing requested permissions.',
+      'Register and pair parent and child devices once using an expiring invitation code or QR scan. Relationship stays active until disconnected.',
+  },
+  {
+    icon: Globe,
+    title: 'Cross-Network Connectivity',
+    description:
+      'Built on Supabase Auth, PostgreSQL Row Level Security, Realtime signaling, and STUN/TURN WebRTC transport across different networks.',
   },
 ];
 
@@ -46,7 +46,7 @@ export default function HomePage() {
       <header className="g-glass sticky top-0 z-30 border-b border-[var(--border)]">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
           <Link href="/" className="focus:outline-none">
-            <BrandMark subtitle="Family Assistance" />
+            <BrandMark subtitle="Camera & Location" />
           </Link>
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
@@ -68,10 +68,10 @@ export default function HomePage() {
             Built on informed consent &amp; native OS privacy indicators
           </span>
           <h1 className="mt-6 text-[40px] font-semibold leading-[1.08] tracking-[-0.035em] text-[var(--text-primary)] sm:text-[56px]">
-            Remote family assistance, designed for trust.
+            Remote camera &amp; location assistance, built for trust.
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-[1.55] text-[var(--text-secondary)] sm:text-[19px]">
-            {APP_NAME} connects parents and children across Android, iPhone, Windows, and macOS over the internet—with transparent approvals, instant Stop Sharing controls, and zero stealth monitoring.
+            {APP_NAME} connects parents and children across Android, iPhone, Windows, and macOS over the internet—with transparent permission onboarding, instant Stop controls, and zero hidden monitoring.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link href="/login?role=parent" className="g-btn-primary px-6 py-3 text-[15px]">
@@ -120,7 +120,7 @@ export default function HomePage() {
                 Transparent by architecture.
               </h2>
               <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[var(--text-secondary)]">
-                PostgreSQL Row Level Security and database triggers enforce consent on every request—parents cannot start hidden camera or screen sessions.
+                PostgreSQL Row Level Security and native OS permissions ensure full visibility and control on every connected device.
               </p>
             </div>
             <ul className="space-y-3.5 lg:col-span-3">
@@ -143,7 +143,7 @@ export default function HomePage() {
             Native platform support
           </h2>
           <p className="mt-1 text-[14.5px] text-[var(--text-secondary)]">
-            Browser dashboards handle management and desktop sharing; native mobile companion builds power Android MediaProjection and iOS ReplayKit.
+            Native Android and iOS companion apps handle OS camera and location APIs; the web dashboard runs across laptops and mobile browsers.
           </p>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {(['android', 'ios', 'windows', 'macos'] as const).map((key) => {
@@ -155,10 +155,6 @@ export default function HomePage() {
                     <div>
                       <dt className="font-medium text-[var(--text-secondary)]">Camera</dt>
                       <dd className="mt-0.5 text-[var(--text-primary)]">{cap.camera}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-[var(--text-secondary)]">Screen</dt>
-                      <dd className="mt-0.5 text-[var(--text-primary)]">{cap.screenShare}</dd>
                     </div>
                     <div>
                       <dt className="font-medium text-[var(--text-secondary)]">Location</dt>

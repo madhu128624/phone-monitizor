@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import {
@@ -7,13 +7,21 @@ import {
   SafeAreaView,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
-import { getNativeScreenShareStatus } from '@/services/nativeScreenShare';
+import {
+  disconnectPairedDevice,
+  fetchPairedDeviceForCurrentUser,
+  upsertDevicePermission,
+  type MobileDeviceRecord,
+  type MobilePermissionFeature,
+  type MobilePermissionRecord,
+} from '@/services/deviceSession';
 import { registerForPushNotificationsAsync } from '@/services/notifications';
 import { useAppTheme } from '@/theme';
 
@@ -23,61 +31,96 @@ export default function DevicesTab() {
 
   const [code, setCode] = useState('');
   const [deviceName, setDeviceName] = useState(Platform.OS === 'ios' ? 'iPhone' : 'Android Phone');
-  const [pairedDeviceId, setPairedDeviceId] = useState<string | null>(null);
-  const [permState, setPermState] = useState({
-    location: 'undetermined' as 'undetermined' | 'granted' | 'denied',
-    camera: 'undetermined' as 'undetermined' | 'granted' | 'denied',
-    notifications: 'undetermined' as 'undetermined' | 'granted' | 'denied',
-  });
+  const [device, setDevice] = useState<MobileDeviceRecord | null>(null);
+  const [permissions, setPermissions] = useState<MobilePermissionRecord[]>([]);
+  const [parentLabel, setParentLabel] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
-  const screenStatus = getNativeScreenShareStatus();
+  const loadPairedState = useCallback(async () => {
+    const res = await fetchPairedDeviceForCurrentUser();
+    setDevice(res.device);
+    setPermissions(res.permissions);
+    setParentLabel(res.parentName ?? res.parentEmail);
+  }, []);
 
-  async function syncOsStatus(
-    feature: 'location' | 'camera' | 'notifications',
-    status: 'granted' | 'denied',
-    isGranted: boolean
-  ) {
-    setPermState((prev) => ({ ...prev, [feature]: status }));
-    if (supabase && pairedDeviceId) {
-      await supabase.from('device_permissions').upsert(
-        {
-          device_id: pairedDeviceId,
-          feature,
-          is_granted: isGranted,
-          grant_mode: isGranted
-            ? feature === 'camera'
-              ? 'session_only'
-              : 'ongoing'
-            : 'disabled',
-          os_permission_status: status,
-          granted_at: isGranted ? new Date().toISOString() : null,
-          revoked_at: isGranted ? null : new Date().toISOString(),
-        },
-        { onConflict: 'device_id,feature' }
-      );
-    }
+  useEffect(() => {
+    void loadPairedState();
+  }, [loadPairedState]);
+
+  function getPerm(feature: MobilePermissionFeature): MobilePermissionRecord | undefined {
+    return permissions.find((p) => p.feature === feature);
   }
 
-  async function requestAllPhonePermissions() {
+  async function requestAllPhonePermissions(targetDeviceId: string) {
     // 1. Location (native OS prompt)
     const loc = await Location.requestForegroundPermissionsAsync();
-    await syncOsStatus('location', loc.granted ? 'granted' : 'denied', loc.granted);
+    await upsertDevicePermission(
+      targetDeviceId,
+      'location',
+      loc.granted,
+      loc.granted ? 'granted' : 'denied'
+    );
 
-    // 2. Camera (native OS prompt — stays off until a session is explicitly approved)
+    // 2. Camera (native OS prompt — stays off until a camera session starts)
     const cam = await requestCameraPermission();
-    await syncOsStatus('camera', cam.granted ? 'granted' : 'denied', cam.granted);
+    await upsertDevicePermission(
+      targetDeviceId,
+      'camera',
+      cam.granted,
+      cam.granted ? 'granted' : 'denied'
+    );
 
-    // 3. Notifications (alerts for incoming camera/screen/location requests)
+    // 3. Notifications (alerts for incoming camera requests)
     const token = await registerForPushNotificationsAsync();
     const notifGranted = Boolean(token);
-    await syncOsStatus('notifications', notifGranted ? 'granted' : 'denied', notifGranted);
-    if (supabase && pairedDeviceId && token) {
-      await supabase.from('devices').update({ push_token: token }).eq('id', pairedDeviceId);
+    await upsertDevicePermission(
+      targetDeviceId,
+      'notifications',
+      notifGranted,
+      notifGranted ? 'granted' : 'denied'
+    );
+    if (supabase && token && targetDeviceId !== 'preview-device') {
+      await supabase.from('devices').update({ push_token: token }).eq('id', targetDeviceId);
     }
 
+    await loadPairedState();
+    setShowOnboarding(false);
+
     Alert.alert(
-      'Permissions Updated',
-      `Location: ${loc.granted ? 'Allowed' : 'Denied'}\nCamera: ${cam.granted ? 'Allowed (per-session consent)' : 'Denied'}\nAlerts: ${notifGranted ? 'Allowed' : 'Denied / Simulator'}\n\nScreen mirroring uses ${screenStatus.mechanism} and always shows the OS consent dialog when a session starts.`
+      'Permission Onboarding Complete',
+      `Location: ${loc.granted ? 'Allowed' : 'Denied'}\nCamera: ${cam.granted ? 'Allowed (visible indicator)' : 'Denied'}\nAlerts: ${notifGranted ? 'Allowed' : 'Denied / Simulator'}`
+    );
+  }
+
+  async function togglePermission(feature: MobilePermissionFeature, next: boolean) {
+    if (!device) return;
+    await upsertDevicePermission(
+      device.id,
+      feature,
+      next,
+      next ? 'granted' : 'undetermined'
+    );
+    await loadPairedState();
+  }
+
+  async function handleDisconnect() {
+    if (!device) return;
+    Alert.alert(
+      'Disconnect Parent Access?',
+      'This immediately ends any active camera or location sharing and removes parent access until paired again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: async () => {
+            await disconnectPairedDevice(device.id);
+            setDevice(null);
+            setPermissions([]);
+            setShowOnboarding(false);
+          },
+        },
+      ]
     );
   }
 
@@ -87,15 +130,27 @@ export default function DevicesTab() {
       Alert.alert('Invalid code', 'Enter the 8-character pairing code from the Parent Dashboard.');
       return;
     }
-    if (!supabase) {
+    const client = supabase;
+    if (!client) {
       Alert.alert(
         'Preview Mode',
         'Connect Supabase credentials in apps/mobile/.env to redeem pairing codes across devices.'
       );
-      setPairedDeviceId('preview-device');
+      setDevice({
+        id: 'preview-device',
+        owner_id: 'preview-user',
+        parent_id: 'preview-parent',
+        name: deviceName.trim() || 'Mobile Device',
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        location_sharing_mode: 'off',
+        location_sharing_expires_at: null,
+        disconnected_at: null,
+        last_active_at: new Date().toISOString(),
+      });
+      setShowOnboarding(true);
       return;
     }
-    const { data, error } = await supabase.rpc('preview_pairing_code', {
+    const { data, error } = await client.rpc('preview_pairing_code', {
       p_pairing_code: clean,
     });
     if (error || !data || data.length === 0) {
@@ -103,29 +158,31 @@ export default function DevicesTab() {
       return;
     }
     const invite = data[0];
+    const filteredScopes = (invite.requested_permissions as string[]).filter(
+      (s) => s === 'location' || s === 'camera' || s === 'notifications'
+    );
+
     Alert.alert(
       'Approve Device Pairing?',
-      `${invite.parent_name} (${invite.parent_email}) requests: ${invite.requested_permissions.join(', ')}\n\nAfter pairing, you will be guided through Location, Camera, Alerts, and Screen Mirroring permissions.`,
+      `${invite.parent_name} (${invite.parent_email}) requests: ${filteredScopes.join(', ')}\n\nPairing connects once and stays active until you disconnect.`,
       [
         { text: 'Decline', style: 'cancel' },
         {
           text: 'Approve',
           onPress: async () => {
-            const { data: device, error: redeemErr } = await supabase.rpc('redeem_pairing_code', {
+            const { data: createdDev, error: redeemErr } = await client.rpc('redeem_pairing_code', {
               p_pairing_code: clean,
               p_device_name: deviceName.trim() || 'Mobile Device',
               p_platform: Platform.OS === 'ios' ? 'ios' : 'android',
-              p_granted_permissions: invite.requested_permissions,
+              p_granted_permissions: filteredScopes,
             });
             if (redeemErr) {
               Alert.alert('Pairing failed', redeemErr.message);
             } else {
               setCode('');
-              setPairedDeviceId((device as { id: string }).id);
-              Alert.alert(
-                'Paired!',
-                'Tap "Allow Device Permissions" below to finish setting up Location, Camera, and Notifications.'
-              );
+              setDevice(createdDev as MobileDeviceRecord);
+              setShowOnboarding(true);
+              await loadPairedState();
             }
           },
         },
@@ -138,76 +195,120 @@ export default function DevicesTab() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={[styles.title, { color: colors.textPrimary }]}>Devices &amp; Pairing</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Review parent identity and requested permissions before approving any connection.
+          Pair once with a parent account and manage camera &amp; location permissions transparently.
         </Text>
 
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.label, { color: colors.textPrimary }]}>Device name</Text>
-          <TextInput
-            value={deviceName}
-            onChangeText={setDeviceName}
-            placeholder="e.g. Maya Pixel 9"
-            placeholderTextColor={colors.textSecondary}
-            style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
-          />
-          <Text style={[styles.label, { color: colors.textPrimary }]}>8-character pairing code</Text>
-          <TextInput
-            value={code}
-            onChangeText={setCode}
-            placeholder="XXXX-XXXX"
-            autoCapitalize="characters"
-            maxLength={9}
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              { borderColor: colors.border, color: colors.textPrimary, fontWeight: '600' },
-            ]}
-          />
-          <TouchableOpacity
-            onPress={() => void handleRedeem()}
-            style={[styles.btn, { backgroundColor: colors.accent }]}
-          >
-            <Text style={styles.btnText}>Review Invitation</Text>
-          </TouchableOpacity>
-        </View>
-
-        {pairedDeviceId ? (
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.accent },
-            ]}
-          >
-            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-              Post-Pairing Permission Setup
-            </Text>
-            <Text style={[styles.helper, { color: colors.textSecondary }]}>
-              Grant Location, Camera, and Notification permissions transparently. Camera and screen mirroring ({screenStatus.mechanism}) always require explicit approval &amp; keep OS indicators visible during every live session.
-            </Text>
-
-            <View style={styles.statusList}>
-              <Text style={{ color: colors.textPrimary, fontSize: 14 }}>
-                Location: {permState.location}
-              </Text>
-              <Text style={{ color: colors.textPrimary, fontSize: 14 }}>
-                Camera: {permState.camera}
-              </Text>
-              <Text style={{ color: colors.textPrimary, fontSize: 14 }}>
-                Session Alerts: {permState.notifications}
-              </Text>
-              <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-                Screen Mirroring: {screenStatus.available ? 'Prompts per session' : 'Requires native build'}
-              </Text>
-            </View>
-
+        {!device ? (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[styles.label, { color: colors.textPrimary }]}>Device name</Text>
+            <TextInput
+              value={deviceName}
+              onChangeText={setDeviceName}
+              placeholder="e.g. Maya Pixel 9"
+              placeholderTextColor={colors.textSecondary}
+              style={[styles.input, { borderColor: colors.border, color: colors.textPrimary }]}
+            />
+            <Text style={[styles.label, { color: colors.textPrimary }]}>8-character pairing code</Text>
+            <TextInput
+              value={code}
+              onChangeText={setCode}
+              placeholder="XXXX-XXXX"
+              autoCapitalize="characters"
+              maxLength={9}
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { borderColor: colors.border, color: colors.textPrimary, fontWeight: '600' },
+              ]}
+            />
             <TouchableOpacity
-              onPress={() => void requestAllPhonePermissions()}
+              onPress={() => void handleRedeem()}
               style={[styles.btn, { backgroundColor: colors.accent }]}
             >
-              <Text style={styles.btnText}>Allow Device Permissions</Text>
+              <Text style={styles.btnText}>Review Invitation</Text>
             </TouchableOpacity>
           </View>
-        ) : null}
+        ) : (
+          <>
+            <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+                Connected: {device.name}
+              </Text>
+              <Text style={[styles.helper, { color: colors.textSecondary }]}>
+                Parent: {parentLabel ?? 'Paired Parent'} · Persists across restarts until disconnected.
+              </Text>
+
+              {(
+                [
+                  {
+                    feature: 'location' as MobilePermissionFeature,
+                    label: 'Location Sharing',
+                    desc: 'Allow authorized location updates.',
+                  },
+                  {
+                    feature: 'camera' as MobilePermissionFeature,
+                    label: 'Camera Assistance',
+                    desc: 'Allow camera sessions with visible OS indicator.',
+                  },
+                  {
+                    feature: 'notifications' as MobilePermissionFeature,
+                    label: 'Session Alerts',
+                    desc: 'Notify when parent requests camera help.',
+                  },
+                ]
+              ).map(({ feature, label, desc }) => {
+                const perm = getPerm(feature);
+                return (
+                  <View key={feature} style={[styles.permRow, { borderTopColor: colors.border }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.textPrimary, fontSize: 15, fontWeight: '600' }}>
+                        {label}
+                      </Text>
+                      <Text style={{ color: colors.textSecondary, fontSize: 12.5 }}>{desc}</Text>
+                    </View>
+                    <Switch
+                      value={perm?.is_granted ?? false}
+                      onValueChange={(next) => void togglePermission(feature, next)}
+                    />
+                  </View>
+                );
+              })}
+
+              <TouchableOpacity
+                onPress={() => setShowOnboarding(true)}
+                style={[styles.secondaryBtn, { borderColor: colors.border }]}
+              >
+                <Text style={{ color: colors.accent, fontWeight: '600' }}>
+                  Run Permission Onboarding
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => void handleDisconnect()}
+                style={[styles.btn, { backgroundColor: colors.danger }]}
+              >
+                <Text style={styles.btnText}>Disconnect Parent Access</Text>
+              </TouchableOpacity>
+            </View>
+
+            {showOnboarding ? (
+              <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.accent }]}>
+                <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
+                  Permission Onboarding
+                </Text>
+                <Text style={[styles.helper, { color: colors.textSecondary }]}>
+                  Grant native Location, Camera, and Notification permissions. Android &amp; iOS privacy indicators always remain visible whenever active.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => void requestAllPhonePermissions(device.id)}
+                  style={[styles.btn, { backgroundColor: colors.accent }]}
+                >
+                  <Text style={styles.btnText}>Grant OS Permissions</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -221,9 +322,22 @@ const styles = StyleSheet.create({
   card: { borderRadius: 20, borderWidth: 1, padding: 18, gap: 10 },
   cardTitle: { fontSize: 18, fontWeight: '700' },
   helper: { fontSize: 13.5, lineHeight: 19 },
-  statusList: { gap: 4, paddingVertical: 4 },
+  permRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
   label: { fontSize: 13, fontWeight: '600' },
   input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
   btn: { borderRadius: 999, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
+  secondaryBtn: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 6,
+  },
   btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
 });

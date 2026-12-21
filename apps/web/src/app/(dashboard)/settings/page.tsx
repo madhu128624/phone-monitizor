@@ -10,7 +10,6 @@ const PREF_ROWS = [
   { key: 'pairing_requests', label: 'Pairing Requests', desc: 'Alert when a device attempts to join.' },
   { key: 'pairing_approvals', label: 'Pairing Approvals', desc: 'Alert once a child approves pairing.' },
   { key: 'camera_requests', label: 'Camera Session Requests', desc: 'Alert on every camera request.' },
-  { key: 'screen_share_requests', label: 'Screen Sharing Requests', desc: 'Alert on every screen request.' },
   { key: 'session_ended', label: 'Session Ended Alerts', desc: 'Notify when either party stops sharing.' },
   { key: 'permission_revoked', label: 'Permission Revocations', desc: 'Notify immediately when consent is withdrawn.' },
   { key: 'push_enabled', label: 'Mobile Push Notifications', desc: 'Deliver alerts via Expo Push Notifications.' },
@@ -90,9 +89,13 @@ export default function SettingsPage() {
             ? 'Authentication, Row Level Security, Realtime signaling, and location history are synced with Supabase.'
             : 'Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/web/.env.local to connect your live Supabase PostgreSQL project.'}
         </p>
-        <div className="rounded-xl bg-[var(--surface-muted)] p-3.5 text-[12.5px] text-[var(--text-secondary)]">
-          Map provider: <strong className="text-[var(--text-primary)]">Leaflet + OpenStreetMap</strong> (no API key required).
-          Optional Google Maps or Mapbox credentials can be set later in <code className="text-[12px]">.env.local</code>.
+        <div className="rounded-xl bg-[var(--surface-muted)] p-3.5 text-[12.5px] text-[var(--text-secondary)] space-y-1">
+          <div>
+            Map provider: <strong className="text-[var(--text-primary)]">Leaflet + OpenStreetMap</strong> (no API key required).
+          </div>
+          <div>
+            Camera transport: <strong className="text-[var(--text-primary)]">WebRTC over Supabase Realtime</strong> with STUN + server-configured TURN (<code className="text-[12px]">/api/webrtc/ice</code>).
+          </div>
         </div>
       </section>
 

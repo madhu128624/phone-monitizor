@@ -10,7 +10,6 @@ import {
   ChevronRight,
   Clock,
   MapPin,
-  MonitorUp,
   Plus,
   ShieldCheck,
   Smartphone,
@@ -134,7 +133,9 @@ export default function OverviewPage() {
           <div className="grid gap-4 md:grid-cols-2">
             {devices.map((device) => {
               const cameraOk = device.permissions.some((p) => p.feature === 'camera' && p.is_granted);
-              const screenOk = device.permissions.some((p) => p.feature === 'screen_share' && p.is_granted);
+              const alertsOk = device.permissions.some(
+                (p) => p.feature === 'notifications' && p.is_granted
+              );
               const locActive = device.location_sharing_mode !== 'off';
 
               return (
@@ -185,33 +186,26 @@ export default function OverviewPage() {
                       <StatusBadge tone={cameraOk ? 'success' : 'neutral'}>
                         Camera {cameraOk ? 'consent-ready' : 'disabled'}
                       </StatusBadge>
-                      <StatusBadge tone={screenOk ? 'success' : 'neutral'}>
-                        Screen {screenOk ? 'consent-ready' : 'disabled'}
+                      <StatusBadge tone={alertsOk ? 'success' : 'neutral'}>
+                        Alerts {alertsOk ? 'on' : 'off'}
                       </StatusBadge>
                     </div>
                   </div>
 
-                  <div className="mt-5 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-4">
+                  <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-4">
                     <Link
                       href={`/location?device=${device.id}`}
-                      className="g-btn-secondary py-2 px-2 text-[12.5px]"
+                      className="g-btn-secondary py-2 px-3 text-[13px]"
                     >
                       <MapPin className="h-3.5 w-3.5" />
-                      Location
+                      View Location
                     </Link>
                     <Link
                       href={`/camera?device=${device.id}`}
-                      className="g-btn-secondary py-2 px-2 text-[12.5px]"
+                      className="g-btn-secondary py-2 px-3 text-[13px]"
                     >
                       <Camera className="h-3.5 w-3.5" />
-                      Camera
-                    </Link>
-                    <Link
-                      href={`/screen-sharing?device=${device.id}`}
-                      className="g-btn-secondary py-2 px-2 text-[12.5px]"
-                    >
-                      <MonitorUp className="h-3.5 w-3.5" />
-                      Screen
+                      Camera Assistance
                     </Link>
                   </div>
                 </article>

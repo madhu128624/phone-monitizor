@@ -7,7 +7,6 @@ const PROTECTED_PREFIXES = [
   '/devices',
   '/location',
   '/camera',
-  '/screen-sharing',
   '/activity',
   '/permissions',
   '/settings',

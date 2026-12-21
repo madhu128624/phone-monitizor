@@ -27,7 +27,7 @@ import {
 import { useAppData } from '@/components/app-data-provider';
 import { EmptyState, PlatformIcon, SectionHeader, StatusBadge } from '@/components/ui';
 
-const ALL_FEATURES: PermissionFeature[] = ['location', 'camera', 'screen_share', 'notifications'];
+const ALL_FEATURES: PermissionFeature[] = ['location', 'camera', 'notifications'];
 
 export default function DevicesPage() {
   const { devices, pairings, createPairing, revokePairing, disconnectDevice } = useAppData();
@@ -43,7 +43,6 @@ export default function DevicesPage() {
   const [selectedScopes, setSelectedScopes] = useState<PermissionFeature[]>([
     'location',
     'camera',
-    'screen_share',
     'notifications',
   ]);
   const [expiryMinutes, setExpiryMinutes] = useState<number>(PAIRING_CODE_TTL_MINUTES);

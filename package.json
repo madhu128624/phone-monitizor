@@ -11,6 +11,7 @@
     "dev:web": "npm --workspace=apps/web run dev",
     "build:web": "npm --workspace=apps/web run build",
     "lint:web": "npm --workspace=apps/web run lint",
+    "test": "node --test packages/shared/tests/shared.test.ts",
     "typecheck:shared": "npm --workspace=packages/shared run typecheck",
     "typecheck:web": "npm --workspace=apps/web run typecheck",
     "typecheck": "npm run typecheck:shared && npm run typecheck:web"

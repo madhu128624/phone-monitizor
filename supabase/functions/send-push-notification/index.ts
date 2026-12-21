@@ -13,7 +13,6 @@ interface NotificationPayload {
     | 'pairing_requests'
     | 'pairing_approvals'
     | 'camera_requests'
-    | 'screen_share_requests'
     | 'session_ended'
     | 'permission_revoked';
   data?: Record<string, unknown>;
@@ -55,7 +54,6 @@ Deno.serve(async (req) => {
     'pairing_requests',
     'pairing_approvals',
     'camera_requests',
-    'screen_share_requests',
     'session_ended',
     'permission_revoked',
   ]);

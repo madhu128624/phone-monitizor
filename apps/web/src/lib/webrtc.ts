@@ -8,6 +8,27 @@ export function getIceServers(): RTCIceServer[] {
   ];
 }
 
+export async function fetchIceServers(): Promise<{
+  iceServers: RTCIceServer[];
+  hasTurn: boolean;
+}> {
+  try {
+    const res = await fetch('/api/webrtc/ice', { cache: 'no-store' });
+    if (res.ok) {
+      const json = (await res.json()) as { iceServers?: RTCIceServer[]; hasTurn?: boolean };
+      if (Array.isArray(json.iceServers) && json.iceServers.length > 0) {
+        return {
+          iceServers: json.iceServers,
+          hasTurn: Boolean(json.hasTurn),
+        };
+      }
+    }
+  } catch {
+    // Fall back to default STUN servers if endpoint is temporarily unreachable.
+  }
+  return { iceServers: getIceServers(), hasTurn: false };
+}
+
 export interface SignalingController {
   channel: RealtimeChannel;
   send: (msg: WebRTCSignalMessage) => Promise<void>;
@@ -16,8 +37,8 @@ export interface SignalingController {
 
 /**
  * Opens an authenticated Supabase Realtime Broadcast channel scoped to an
- * approved monitoring session so WebRTC offer/answer/ICE negotiation works
- * across completely different Wi-Fi and cellular networks.
+ * approved camera session so WebRTC offer/answer/ICE negotiation works
+ * across completely different Wi-Fi and mobile carrier networks.
  */
 export function createSessionSignaling(
   supabase: SupabaseClient,
